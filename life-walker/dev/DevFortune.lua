@@ -148,17 +148,69 @@ end
 print(string.format("[Ftn] 12 月连抽 30 天：出现 %d 种卦（含兜底）", seenCount))
 check("30 天内至少出 10 种不同卦", seenCount >= 10, seenCount)
 
--- ---------------------------------------------------------------- ⑥ 零数值产出
+-- ---------------------------------------------------------------- ⑥ 微 buff（不给资源，只给有上限的属性）
+local buffCount, buffBad = 0, 0
+for upperKey, spec in pairs(Fortune.BUFFS) do
+    buffCount = buffCount + 1
+    check("buff 有方向名（" .. upperKey .. "）", type(spec.label) == "string" and #spec.label > 0)
+    check("buff 小档在 0~5%（" .. upperKey .. "）",
+        spec.small > 0 and spec.small <= Fortune.BUFF_MAX, spec.small)
+    check("buff 大档在 0~5%（" .. upperKey .. "）",
+        spec.big > 0 and spec.big <= Fortune.BUFF_MAX, spec.big)
+    check("大档不小于小档（" .. upperKey .. "）", spec.big >= spec.small)
+    if spec.small > Fortune.BUFF_MAX or spec.big > Fortune.BUFF_MAX then buffBad = buffBad + 1 end
+end
+check("八个卦都有 buff 方向", buffCount == 8, buffCount)
+check("没有任何 buff 超过 5%", buffBad == 0, buffBad)
+
+-- 六爻全静 → 没有 buff
+local stillDraw = { lines = still, movingCount = 0 }
+check("六爻全静时不给 buff", Fortune.BuffOf(stillDraw) == nil)
+
+-- 动爻 1~2 → 小档；>=3 → 大档
+local function MovingDraw(upperYang, movingCount)
+    -- 构造一个上卦固定的六爻：上卦三位 = upperYang；下卦全阳
+    local lines = {}
+    for i = 1, 3 do lines[i] = { yang = true, moving = false, value = 7 } end
+    for i = 1, 3 do
+        lines[3 + i] = { yang = upperYang:sub(i, i) == "1", moving = false, value = 7 }
+    end
+    for i = 1, movingCount do lines[i] = { yang = true, moving = true, value = 9 } end
+    return { lines = lines, movingCount = movingCount }
+end
+
+local b1 = Fortune.BuffOf(MovingDraw("100", 1))   -- 上震（移速）小档
+check("动一爻拿到小档", b1 ~= nil and math.abs(b1.pct - 0.03) < 1e-9, b1 and b1.pct)
+local b3 = Fortune.BuffOf(MovingDraw("100", 3))   -- 上震 大档
+check("动三爻拿到大档", b3 ~= nil and math.abs(b3.pct - 0.05) < 1e-9, b3 and b3.pct)
+check("buff 文案非空", b1 and b1.text and #b1.text > 0, b1 and b1.text)
+
+-- 每日一卦能直接算出 buff 或 nil，两者都合法
+local anyBuff = 0
+for d = 1, 30 do
+    local t = Fortune.DailyText(2026, 12, d)
+    local bf = Fortune.BuffOf(t)
+    if bf then
+        anyBuff = anyBuff + 1
+        check("每日 buff 不超上限", bf.pct <= Fortune.BUFF_MAX, bf.pct)
+    end
+end
+print(string.format("[Ftn] 12 月 30 天里，有 %d 天带微 buff（其余为全静）", anyBuff))
+check("30 天里至少有一天带 buff（抽到动爻才对）", anyBuff >= 5, anyBuff)
+check("30 天里不能天天都有 buff（全静应占一部分）", anyBuff < 30, anyBuff)
+
+-- ---------------------------------------------------------------- ⑦ 给资源就算违规
 local src = io and io.open and io.open("scripts/Fortune.lua", "r")
 if src then
     local body = src:read("*a")
     src:close()
-    local banned = { "addGold", "addExp", "addItem", "silver", "score", "exp =", "gold =" }
+    -- 允许 buff（属性），但仍然不许碰资源：货币/经验/道具
+    local banned = { "addGold", "addExp", "addItem", "silver", "gold", "consumeItem", "grantBuff" }
     local hit = nil
     for _, w in ipairs(banned) do
         if body:find(w, 1, true) then hit = w; break end
     end
-    check("模块里没有任何数值产出（只读源码）", hit == nil, hit)
+    check("模块里没有任何资源产出（只读源码）", hit == nil, hit)
 else
     print("[Ftn] 跳过源码扫描（io 不可用）")
 end

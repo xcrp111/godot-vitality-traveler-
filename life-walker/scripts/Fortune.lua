@@ -217,4 +217,47 @@ function Fortune.DailyText(year, month, day)
     return Fortune.Draw(SeededRand(Fortune.SeedOf(year, month, day)))
 end
 
+-- ---------------------------------------------------------------- 微 buff（2026-11-28 用户要求）
+-- 规则变了：从「零数值产出」改为「**不给资源，只给有上限的微幅属性 buff**」。
+-- 用户原话：「可以不可以配合着卦面去给人物增加一点 buff？合适的，不用太高，
+-- 也算让人有一点新奇感吧，鼓励他们去抽」
+-- 三条边界（dev/DevFortune.lua 会断言）：
+--   ① 只动属性，不动资源：不碰银币/经验/道具/局外金币
+--   ② 强度封顶 5%，分两档（动爻 1~2 爻 = 小档，三爻及以上 = 大档）
+--   ③ 六爻全静 = 没有 buff（纯叙事），让「抽到动爻」才有惊喜
+Fortune.BUFF_MAX = 0.05
+
+-- 按上卦定方向，动爻数定强度
+Fortune.BUFFS = {
+    ["111"] = { kind = "attack",      small = 0.02, big = 0.04, label = "攻击" },
+    ["110"] = { kind = "atkSpeed",    small = 0.02, big = 0.04, label = "攻速" },
+    ["101"] = { kind = "cooldown",    small = 0.02, big = 0.04, label = "技能冷却", reduce = true },
+    ["100"] = { kind = "moveSpeed",   small = 0.03, big = 0.05, label = "移速" },
+    ["011"] = { kind = "dodge",       small = 0.02, big = 0.03, label = "闪避" },
+    ["010"] = { kind = "shield",      small = 0.02, big = 0.04, label = "护盾上限" },
+    ["001"] = { kind = "damageTaken", small = 0.01, big = 0.03, label = "受伤减免", reduce = true },
+    ["000"] = { kind = "maxHp",       small = 0.01, big = 0.03, label = "最大生命" },
+}
+
+--- 由一卦算出今日微 buff
+---@param draw table Fortune.Draw 的返回值
+---@return table|nil { kind, pct, label, text }；六爻全静时返回 nil
+function Fortune.BuffOf(draw)
+    if not draw or not draw.lines then return nil end
+    local moving = draw.movingCount or 0
+    if moving <= 0 then return nil end                       -- 全静：只给叙事
+    local g = Fortune.Read(draw.lines)
+    local spec = Fortune.BUFFS[g.upperKey]
+    if not spec then return nil end
+    local pct = (moving >= 3) and spec.big or spec.small
+    if pct > Fortune.BUFF_MAX then pct = Fortune.BUFF_MAX end -- 双保险
+    local word = spec.reduce and "减少" or "提升"
+    return {
+        kind = spec.kind,
+        pct = pct,
+        label = spec.label,
+        text = string.format("今日%s %s %d%%", spec.label, word, math.floor(pct * 100 + 0.5)),
+    }
+end
+
 return Fortune

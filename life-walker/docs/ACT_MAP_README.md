@@ -168,7 +168,7 @@ cd F:\godot-vitality-traveler\life-walker
 ## 5. 还没做的两件事（都要拍板）
 
 1. **接进真流程**：`Run.lua` 三处 + `Screens.DrawMap`，会碰 `ui` 分支的地盘——用户说等 `ui` 合并完
-2. **「每日一卦」彩蛋**：文案样本已写 6 条（`F:\_vt_notes\每日一卦-文案样本.md`），三条硬规则是——不断言未来、不涉及具体人、零数值产出。等团队会上定
+2. **「每日一卦」接界面**：`Fortune.lua` / `DevFortune.lua` 已就绪（64 卦 + ≤5% 微 buff）；还需 `Screens.DrawFortune`，并把 buff 写进本局（`Run` 侧）
 
 ---
 
