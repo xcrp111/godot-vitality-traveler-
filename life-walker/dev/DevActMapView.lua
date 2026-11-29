@@ -113,13 +113,14 @@ local function ScanRelativeLabels()
     end
 end
 
+-- ACTMAP_SCAN：只打印排查信息（哪些关卡会出组内相对档），不截图。
+-- ACTMAP_AXIS=1：把三张卡改成「一根轴」视图（左省右贵），方便比较哪个方案好读。
 local function EnvScan()
     return os and os.getenv and os.getenv("ACTMAP_SCAN") == "1"
 end
 
--- ACTMAP_SCAN：只打印排查信息（哪些关卡会出组内相对档），不截图。
-local function EnvScan()
-    return os and os.getenv and os.getenv("ACTMAP_SCAN") == "1"
+local function EnvAxis()
+    return os and os.getenv and os.getenv("ACTMAP_AXIS") == "1"
 end
 
 -- ---------------------------------------------------------------- 绘制
@@ -306,6 +307,70 @@ local function DrawCards()
     end
 end
 
+local function DrawAxis()
+    -- 把三张卡排到一根轴：左省、右贵，点位上直接读「多贵」，标签上读风险档
+    local cards = View.cards
+    if not cards or #cards == 0 then return end
+
+    local axisY, x0, x1 = 250, 190, 1100
+    local lo, hi = 1e18, -1e18
+    for _, c in ipairs(cards) do
+        local v = c.preview.silver
+        if v < lo then lo = v end
+        if v > hi then hi = v end
+    end
+    local span = math.max(1, hi - lo)
+    local mean = 0
+    for _, c in ipairs(cards) do mean = mean + c.preview.silver end
+    mean = mean / #cards
+    local function X(v)
+        return x0 + (v - lo) / span * (x1 - x0)
+    end
+
+    -- 轴线
+    UI.Panel(x0, axisY - 1, x1 - x0, 2, 1, { 74, 66, 100, 255 })
+    -- 两端注释
+    UI.Text(x0 - 8, axisY + 22, 12, "省", { 150, 143, 170, 255 }, NVG_ALIGN_RIGHT + NVG_ALIGN_MIDDLE)
+    UI.Text(x1 + 8, axisY + 22, 12, "贵", { 150, 143, 170, 255 }, NVG_ALIGN_LEFT + NVG_ALIGN_MIDDLE)
+
+    -- 均值虚线（一段一段画，NanoVG 没有 dash）
+    local mx = X(mean)
+    local yy = axisY - 56
+    while yy < axisY + 56 do
+        UI.Panel(mx - 1, yy, 2, 7, 0, { 168, 160, 190, 120 })
+        yy = yy + 13
+    end
+    UI.Text(mx, axisY - 66, 12, "本组均值 " .. math.floor(mean + 0.5), { 168, 160, 190, 255 },
+        NVG_ALIGN_CENTER + NVG_ALIGN_BOTTOM)
+
+    -- 每张卡一个点
+    for i, c in ipairs(cards) do
+        local x = X(c.preview.silver)
+        local rc = RiskColor(c.riskLabel)
+        local r = (i == View.picked) and 11 or 9
+        UI.Panel(x - r, axisY - r, r * 2, r * 2, r, rc, (i == View.picked) and ACCENT.cyan or nil,
+            (i == View.picked) and 3 or 1)
+        -- 上方：风险档
+        UI.Text(x, axisY - 34, 13, string.format("%s %+.2f", c.riskLabel, c.risk), rc,
+            NVG_ALIGN_CENTER + NVG_ALIGN_BOTTOM)
+        -- 下方：卡名 / 银币 / 收益档
+        UI.Text(x, axisY + 24, 15, c.templateName, S.col.text, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
+        UI.Text(x, axisY + 46, 13, c.preview.silver .. " 银币", S.col.text, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
+        local tierColor = (c.silverTier == 3) and ACCENT.gold or { 190, 183, 212, 255 }
+        UI.Text(x, axisY + 66, 12, (c.silverStars or "") .. " " .. (c.silverLabel or ""),
+            tierColor, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
+        UI.Region("axis_" .. i, x - 60, axisY - 70, 120, 150, function()
+            View.picked = i
+            View.layer = ActMap.GenerateLayer(View.level, View.cards[i])
+        end, true)
+    end
+
+    -- 读法提示
+    UI.Text(48, 348, 13,
+        "点的左右 = 全清期望银币（越右越贵）；点上方的标签 = 战斗强度档；不需要挨个比数字",
+        { 168, 160, 190, 255 })
+end
+
 local function DrawLayerGraph(x0, y0, cell, gap)
     local layer = View.layer
     if not layer then return end
@@ -423,8 +488,7 @@ function HandleRender()
     -- 副标题是全屏对比度最低的一行，但它也是唯一告诉人「可以点卡片」的一句，提亮一档
     UI.Text(48, 60, 14, "层卡三选一 · 点卡片切换下方节点图（这是 dev 预览，不进正式流程）",
         { 168, 160, 190, 255 })
-
-    DrawCards()
+    if View.axis then DrawAxis() else DrawCards() end
 
     -- 节点图：牌变高了，整块往下挪，格子从 72 收到 58，给底部留出呼吸
     local gx, gy, cell, gap = 48, 382, 58, 9
@@ -465,6 +529,7 @@ function Start()
     S.data = { version = 1, gold = 0, exp = 0, levels = { swordsman = 1 }, classExp = {}, unlocked = 20 }
 
     View.level = EnvLevel()
+    View.axis = EnvAxis()
     LoadLevel(View.level)
     if EnvScan() then ScanRelativeLabels() end
 
