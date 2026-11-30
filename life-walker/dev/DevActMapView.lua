@@ -323,8 +323,31 @@ local function DrawAxis()
     local mean = 0
     for _, c in ipairs(cards) do mean = mean + c.preview.silver end
     mean = mean / #cards
-    local function X(v)
-        return x0 + (v - lo) / span * (x1 - x0)
+
+    -- 先算出「按比例的理想位置」，再按「保序 + 保底间距」撑开
+    -- 为什么不能只用比例：231 和 319 会挤在一起、654 逼到右端，反而比三张卡难读
+    local MIN_GAP = 190
+    local nodes = {}
+    for i, c in ipairs(cards) do
+        nodes[#nodes + 1] = { idx = i, card = c, v = c.preview.silver }
+    end
+    table.sort(nodes, function(a, b) return a.v < b.v end)
+    for _, n in ipairs(nodes) do
+        n.x = x0 + (n.v - lo) / span * (x1 - x0)
+    end
+    for i = 2, #nodes do
+        if nodes[i].x < nodes[i - 1].x + MIN_GAP then
+            nodes[i].x = nodes[i - 1].x + MIN_GAP
+        end
+    end
+    -- 整体往左推，保证最后一个点不越界
+    local over = nodes[#nodes].x - x1
+    if over > 0 then
+        for _, n in ipairs(nodes) do n.x = n.x - over end
+    end
+    if nodes[1].x < x0 then
+        local shift = x0 - nodes[1].x
+        for _, n in ipairs(nodes) do n.x = n.x + shift end
     end
 
     -- 轴线
@@ -334,7 +357,7 @@ local function DrawAxis()
     UI.Text(x1 + 8, axisY + 22, 12, "贵", { 150, 143, 170, 255 }, NVG_ALIGN_LEFT + NVG_ALIGN_MIDDLE)
 
     -- 均值虚线（一段一段画，NanoVG 没有 dash）
-    local mx = X(mean)
+    local mx = x0 + (mean - lo) / span * (x1 - x0)
     local yy = axisY - 56
     while yy < axisY + 56 do
         UI.Panel(mx - 1, yy, 2, 7, 0, { 168, 160, 190, 120 })
@@ -344,30 +367,29 @@ local function DrawAxis()
         NVG_ALIGN_CENTER + NVG_ALIGN_BOTTOM)
 
     -- 每张卡一个点
-    for i, c in ipairs(cards) do
-        local x = X(c.preview.silver)
+    for _, n in ipairs(nodes) do
+        local c, x = n.card, n.x
         local rc = RiskColor(c.riskLabel)
-        local r = (i == View.picked) and 11 or 9
-        UI.Panel(x - r, axisY - r, r * 2, r * 2, r, rc, (i == View.picked) and ACCENT.cyan or nil,
-            (i == View.picked) and 3 or 1)
-        -- 上方：风险档
+        local picked = (n.idx == View.picked)
+        local r = picked and 11 or 9
+        UI.Panel(x - r, axisY - r, r * 2, r * 2, r, rc, picked and ACCENT.cyan or nil,
+            picked and 3 or 1)
         UI.Text(x, axisY - 34, 13, string.format("%s %+.2f", c.riskLabel, c.risk), rc,
             NVG_ALIGN_CENTER + NVG_ALIGN_BOTTOM)
-        -- 下方：卡名 / 银币 / 收益档
         UI.Text(x, axisY + 24, 15, c.templateName, S.col.text, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
         UI.Text(x, axisY + 46, 13, c.preview.silver .. " 银币", S.col.text, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
         local tierColor = (c.silverTier == 3) and ACCENT.gold or { 190, 183, 212, 255 }
         UI.Text(x, axisY + 66, 12, (c.silverStars or "") .. " " .. (c.silverLabel or ""),
             tierColor, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
-        UI.Region("axis_" .. i, x - 60, axisY - 70, 120, 150, function()
-            View.picked = i
-            View.layer = ActMap.GenerateLayer(View.level, View.cards[i])
+        UI.Region("axis_" .. n.idx, x - 60, axisY - 70, 120, 150, function()
+            View.picked = n.idx
+            View.layer = ActMap.GenerateLayer(View.level, View.cards[n.idx])
         end, true)
     end
 
     -- 读法提示
     UI.Text(48, 348, 13,
-        "点的左右 = 全清期望银币（越右越贵）；点上方的标签 = 战斗强度档；不需要挨个比数字",
+        "顺序 = 银币多少（越右越贵）；相邻两点至少隔 190px，所以不按严格比例；数字以标注为准",
         { 168, 160, 190, 255 })
 end
 
