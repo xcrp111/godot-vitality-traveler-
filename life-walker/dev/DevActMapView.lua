@@ -312,7 +312,7 @@ local function DrawAxis()
     local cards = View.cards
     if not cards or #cards == 0 then return end
 
-    local axisY, x0, x1 = 250, 190, 1100
+    local axisY, x0, x1 = 205, 190, 1100
     local lo, hi = 1e18, -1e18
     for _, c in ipairs(cards) do
         local v = c.preview.silver
@@ -388,7 +388,7 @@ local function DrawAxis()
     end
 
     -- 读法提示
-    UI.Text(48, 348, 13,
+    UI.Text(48, 316, 13,
         "顺序 = 银币多少（越右越贵）；相邻两点至少隔 190px，所以不按严格比例；数字以标注为准",
         { 168, 160, 190, 255 })
 end
@@ -511,6 +511,10 @@ function HandleRender()
     UI.Text(48, 60, 14, "层卡三选一 · 点卡片切换下方节点图（这是 dev 预览，不进正式流程）",
         { 168, 160, 190, 255 })
     if View.axis then DrawAxis() else DrawCards() end
+    if View.axis then
+        UI.Text(48, 88, 12, "轴视图（ACTMAP_AXIS=1）· 不设该变量则回到竖牌版",
+            { 130, 124, 152, 255 })
+    end
 
     -- 节点图：牌变高了，整块往下挪，格子从 72 收到 58，给底部留出呼吸
     local gx, gy, cell, gap = 48, 382, 58, 9
