@@ -305,6 +305,54 @@ local function DrawCards()
             BuildLayer(i)
         end, true)
     end
+
+    -- 卡片下方一条细刻度（用户 2026-12-01 反馈：更喜欢竖牌版，因为信息更清楚）
+    -- 所以不拿轴换卡片，只把「相对位置」压成一条条：三个小三角按银币排开，选中那张提亮
+    local stripY = y0 + cardH + 14
+    local sx0, sx1 = 120, 1160
+    local lo, hi = 1e18, -1e18
+    for _, c in ipairs(View.cards) do
+        local v = c.preview.silver
+        if v < lo then lo = v end
+        if v > hi then hi = v end
+    end
+    local span = math.max(1, hi - lo)
+    local mean = 0
+    for _, c in ipairs(View.cards) do mean = mean + c.preview.silver end
+    mean = mean / #View.cards
+
+    UI.Panel(sx0, stripY, sx1 - sx0, 2, 1, { 62, 56, 84, 255 })
+    local mx = sx0 + (mean - lo) / span * (sx1 - sx0)
+    local yy = stripY - 7
+    while yy < stripY + 9 do
+        UI.Panel(mx - 1, yy, 2, 5, 0, { 168, 160, 190, 110 })
+        yy = yy + 9
+    end
+
+    local nodes = {}
+    for i, c in ipairs(View.cards) do
+        nodes[#nodes + 1] = { idx = i, v = c.preview.silver }
+    end
+    table.sort(nodes, function(a, b) return a.v < b.v end)
+    local MIN_GAP = 56
+    for _, n in ipairs(nodes) do
+        n.x = sx0 + (n.v - lo) / span * (sx1 - sx0)
+    end
+    for i = 2, #nodes do
+        if nodes[i].x < nodes[i - 1].x + MIN_GAP then nodes[i].x = nodes[i - 1].x + MIN_GAP end
+    end
+    for _, n in ipairs(nodes) do
+        local picked = (n.idx == View.picked)
+        local rc = RiskColor(View.cards[n.idx].riskLabel)
+        local w = picked and 9 or 7
+        local h = picked and 9 or 7
+        UI.Panel(n.x - w / 2, stripY - h - 2, w, h, 2, rc,
+            picked and ACCENT.cyan or nil, picked and 2 or 0)
+    end
+    UI.Text(sx0 - 12, stripY + 1, 11, "省", { 130, 124, 152, 255 },
+        NVG_ALIGN_RIGHT + NVG_ALIGN_MIDDLE)
+    UI.Text(sx1 + 12, stripY + 1, 11, "贵", { 130, 124, 152, 255 },
+        NVG_ALIGN_LEFT + NVG_ALIGN_MIDDLE)
 end
 
 local function DrawAxis()
@@ -517,14 +565,15 @@ function HandleRender()
     end
 
     -- 节点图：牌变高了，整块往下挪，格子从 72 收到 58，给底部留出呼吸
-    local gx, gy, cell, gap = 48, 382, 58, 9
+    -- 2026-12-01：卡片下方加了一条「相对位置」细刻度，所以节点图整体再下移 32px
+    local gx, gy, cell, gap = 48, 414, 58, 9
     DrawLayerGraph(gx, gy, cell, gap)
     local gw = View.layer.cols * cell + (View.layer.cols - 1) * gap
     UI.Text(gx, gy + View.layer.rows * (cell + gap) + 2, 12,
         "4×4 节点图 · 金框 = 机遇房 / 死胡同", S.col.dim)
 
     -- 说明区右移、加宽到与三张卡的右边界对齐（1005 vs 卡片 1008），把右侧那片空白吃掉
-    DrawSideInfo(gx + gw + 48, 376, 650)
+    DrawSideInfo(gx + gw + 48, 408, 650)
 
     UI.Text(Config.DESIGN_W - 48, 34, 11, "DevActMapView · 数据来自 ActMap.RollCards / GenerateLayer",
         { 110, 103, 130, 255 }, NVG_ALIGN_RIGHT)
