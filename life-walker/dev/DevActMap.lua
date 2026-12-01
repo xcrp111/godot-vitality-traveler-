@@ -501,7 +501,7 @@ local function TestOffers()
     check("不期而遇能抽到", total > 0, total)
     local expectedMap, expectedTotal = {}, 0
     for _, def in ipairs(Opportunity.ByKind.encounter) do
-        if (def.minLevel or 1) <= 10 then
+        if not def.beatOnly and (def.minLevel or 1) <= 10 then
             expectedMap[def.id] = def.weight
             expectedTotal = expectedTotal + def.weight
         end
@@ -512,6 +512,14 @@ local function TestOffers()
         local ok = math.abs(got - expect) <= math.max(6, expect * 0.40)
         check("权重分布合理（" .. id .. "）", ok, string.format("got %d, expect %.1f", got, expect))
     end
+
+    -- 记账人那三条是节拍专用的（beatOnly），绝不能从随机池里冒出来：
+    -- 否则「第一次见面」会变成「隔两层又见一次」，系列感直接碎
+    local strays = 0
+    for _, def in ipairs(Opportunity.ByKind.encounter) do
+        if def.beatOnly then strays = strays + (counts[def.id] or 0) end
+    end
+    check("节拍条目不进随机池", strays == 0, strays)
 
     -- 未知类型不应该炸
     local okCall = pcall(function() return Opportunity.Offer(ctx, "nope") end)
@@ -626,6 +634,130 @@ local function TestVillageDrop()
     print(string.format("[Act] 村落掉落：%.1f%%（目标 12%%）", rate * 100))
 end
 
+-- ---------------------------------------------------------------- ⑨ 记账人节拍
+-- 验收标准（写设计稿时就定了）：
+--   第 3 层、摊牌层出现率 100%；非节拍层 0%；同一人不会连着两层；
+--   节拍位置随总关数缩放，不写死；三条机遇的数值一分没动。
+local function TestBeat()
+    -- 1) 30 关：首现在第 3 层，且不是一开局就塞
+    local ctx = Opportunity.MakeContext({ level = 2 })
+    check("第 2 层还不到记账人", Opportunity.BeatOffer(ctx) == nil)
+    ctx = Opportunity.MakeContext({ level = 3 })
+    local first = Opportunity.BeatOffer(ctx)
+    check("第 3 层必现半张脸的商人", first ~= nil and first.id == "e_peddler",
+        first and first.id or "nil")
+    check("首次出场的人还不认识你", first and first.text == Opportunity.DefByID("e_peddler").text)
+
+    -- 2) 节拍不会在同一层反复放
+    check("同一层不会重复放节拍", Opportunity.BeatOffer(ctx) == nil)
+
+    -- 3) 200 局整条跑一遍：四个节拍都齐、顺序对、间隔够、不重放
+    local N = 200
+    local missing, outOfOrder, tooClose, dup = 0, 0, 0, 0
+    local levelSum = { meet = 0, mid = 0, showdown = 0, echo = 0 }
+    for _ = 1, N do
+        local c = Opportunity.MakeContext({ level = 1 })
+        local order = {}
+        local seen = {}
+        for lv = 1, 30 do
+            c.level = lv
+            local offer = Opportunity.BeatOffer(c)
+            if offer then
+                if seen[offer.id] then dup = dup + 1 end
+                seen[offer.id] = lv
+                order[#order + 1] = offer.id
+            end
+        end
+        local want = { "e_peddler", "e_toll", "e_debt", "beat_echo" }
+        for i = 1, 4 do
+            if not seen[want[i]] then missing = missing + 1 end
+        end
+        for i = 2, #order do
+            local a, b = seen[order[i - 1]], seen[order[i]]
+            if b and a and b <= a then outOfOrder = outOfOrder + 1 end
+        end
+        if seen.e_peddler and seen.e_toll and (seen.e_toll - seen.e_peddler) < 3 then tooClose = tooClose + 1 end
+        if seen.e_toll and seen.e_debt and (seen.e_debt - seen.e_toll) < 3 then tooClose = tooClose + 1 end
+        levelSum.meet = levelSum.meet + (seen.e_peddler or 0)
+        levelSum.mid = levelSum.mid + (seen.e_toll or 0)
+        levelSum.showdown = levelSum.showdown + (seen.e_debt or 0)
+        levelSum.echo = levelSum.echo + (seen.beat_echo or 0)
+    end
+    check("四个节拍一局内都会出现", missing == 0, missing)
+    check("节拍顺序正确", outOfOrder == 0, outOfOrder)
+    check("节拍不重复放", dup == 0, dup)
+    check("节拍之间至少隔 3 层", tooClose == 0, tooClose)
+    print(string.format("[Act] 记账人节拍平均层数：初见 %.1f / 中段 %.1f / 摊牌 %.1f / 回声 %.1f",
+        levelSum.meet / N, levelSum.mid / N, levelSum.showdown / N, levelSum.echo / N))
+
+    -- 4) 总关数变了，节拍跟着缩：主线以后加关卡不用改表
+    local c12 = Opportunity.MakeContext({ level = 1, totalLevels = 12 })
+    check("12 关时第 1 层不插节拍", Opportunity.BeatOffer(c12) == nil)
+    c12.level = 2
+    local o12 = Opportunity.BeatOffer(c12)
+    check("12 关时首现提前到第 2 层", o12 ~= nil and o12.id == "e_peddler",
+        o12 and o12.id or "nil")
+    local c60 = Opportunity.MakeContext({ level = 5, totalLevels = 60 })
+    check("60 关时第 5 层还不到记账人", Opportunity.BeatOffer(c60) == nil)
+
+    -- 5) 不管哪一关，节拍卡都在预算内（文案改了、数值一个字没动）
+    local cAll = Opportunity.MakeContext({ level = 10, state = { silver = 200, hp = 100, maxHp = 100, items = 2 } })
+    for _, id in ipairs({ "e_peddler", "e_toll", "e_debt" }) do
+        local o = Opportunity.Offer(cAll, "encounter", 0, id)
+        check("节拍卡能指定抽出（" .. id .. "）", o ~= nil and #o.options >= 2)
+        for _, opt in ipairs(o and o.options or {}) do
+            local ok, reason = Opportunity.WithinCap("encounter", opt.gain, opt.cost)
+            check("节拍卡选项在预算内（" .. id .. " / " .. tostring(opt.label) .. "）", ok, reason)
+        end
+    end
+
+    -- 6) 数值没变：三条的银币等价与改动前逐项相等
+    local expect = {
+        e_peddler = 64 - 60,   -- 紫 64 换 60 银币
+        e_toll = 115 - 40,     -- 金 115 换 40 银币（硬闯那条 15-20% 血另算）
+        e_debt = 115 - 70,     -- 金 115 换 70 银币
+    }
+    for id, want in pairs(expect) do
+        local def = Opportunity.DefByID(id)
+        local got = Opportunity.SilverEquivalent(def.options[1].gain, def.options[1].cost)
+        check("节拍卡数值未变（" .. id .. "）", math.abs(got - want) < 1e-6, string.format("got %.2f want %.2f", got, want))
+    end
+
+    -- 7) 记账真的被记住：付过 / 拒过，下一次开场白不一样
+    local paid = Opportunity.MakeContext({ level = 3, state = { silver = 100, hp = 100, maxHp = 100 } })
+    local meet = Opportunity.BeatOffer(paid)
+    Opportunity.Resolve(paid, meet, 1)   -- 付钱
+    check("付钱后记下 paid", Opportunity.MarkGet(paid, "jizhang") == "paid")
+    local second
+    for lv = 4, 20 do
+        paid.level = lv
+        second = Opportunity.BeatOffer(paid)
+        if second then break end
+    end
+    check("第二次见面找到了", second ~= nil, second and second.id or "nil")
+    check("第二次见面读到了 paid", Opportunity.MarkGet(paid, "jizhang") == "paid")
+    check("第二次见面价格没变", second and second.options[1].cost.silver == 40)
+    check("付过钱那次开场白和第一次不同",
+        second and second.text ~= Opportunity.DefByID("e_toll").text)
+    Opportunity.Resolve(paid, second, 2) -- 硬闯
+    check("硬闯记为 refused", Opportunity.MarkGet(paid, "jizhang") == "refused")
+    check("付过钱会被数着（回声卡要用）", Opportunity.MarkGet(paid, "jizhangPaid") == 1)
+
+    -- 8) 回声卡是「只有一句人话」的卡，不能报「什么也没发生」
+    local echo, beatCtx = nil, Opportunity.MakeContext({ level = 1 })
+    for lv = 1, 30 do
+        beatCtx.level = lv
+        local o = Opportunity.BeatOffer(beatCtx)
+        if o and o.id == "beat_echo" then echo = o end
+    end
+    check("回声卡会出现", echo ~= nil)
+    if echo then
+        local lines, ok = Opportunity.Resolve(beatCtx, echo, 1)
+        check("回声卡选项可用", ok ~= false)
+        check("回声卡说人话不说「什么也没发生」", lines and lines[1] ~= "什么也没发生。", lines and lines[1])
+    end
+end
+
 -- ---------------------------------------------------------------- 入口
 -- 引擎里跑的时候日志是逐行落盘的，加一组进度标记，卡住时能一眼看出是哪组
 local GROUPS = {
@@ -637,6 +769,7 @@ local GROUPS = {
     { "抽取分布", TestOffers },
     { "结算", TestResolve },
     { "村落掉落", TestVillageDrop },
+    { "记账人节拍", TestBeat },
 }
 
 function Start()
