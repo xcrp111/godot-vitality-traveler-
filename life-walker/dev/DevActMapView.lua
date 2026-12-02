@@ -317,12 +317,15 @@ local function DrawCards()
         if v > hi then hi = v end
     end
     local span = math.max(1, hi - lo)
+    -- 2026-12-02：比例尺加下限。否则 353/354/355 这种只差 1 银币的三张卡
+    -- 会被拉开整个屏宽（看起来像差很多）。下限取 120，让“钱差不多”就真的挤在一起。
+    local spanEff = math.max(span, 120)
     local mean = 0
     for _, c in ipairs(View.cards) do mean = mean + c.preview.silver end
     mean = mean / #View.cards
 
     UI.Panel(sx0, stripY, sx1 - sx0, 2, 1, { 62, 56, 84, 255 })
-    local mx = sx0 + (mean - lo) / span * (sx1 - sx0)
+    local mx = sx0 + (mean - lo) / spanEff * (sx1 - sx0)
     local yy = stripY - 7
     while yy < stripY + 9 do
         UI.Panel(mx - 1, yy, 2, 5, 0, { 168, 160, 190, 110 })
@@ -336,7 +339,7 @@ local function DrawCards()
     table.sort(nodes, function(a, b) return a.v < b.v end)
     local MIN_GAP = 56
     for _, n in ipairs(nodes) do
-        n.x = sx0 + (n.v - lo) / span * (sx1 - sx0)
+        n.x = sx0 + (n.v - lo) / spanEff * (sx1 - sx0)
     end
     for i = 2, #nodes do
         if nodes[i].x < nodes[i - 1].x + MIN_GAP then nodes[i].x = nodes[i - 1].x + MIN_GAP end
@@ -344,14 +347,15 @@ local function DrawCards()
     for _, n in ipairs(nodes) do
         local picked = (n.idx == View.picked)
         local rc = RiskColor(View.cards[n.idx].riskLabel)
-        local w = picked and 9 or 7
-        local h = picked and 9 or 7
+        local w = picked and 12 or 10
+        local h = picked and 12 or 10
         UI.Panel(n.x - w / 2, stripY - h - 2, w, h, 2, rc,
             picked and ACCENT.cyan or nil, picked and 2 or 0)
     end
-    UI.Text(sx0 - 12, stripY + 1, 11, "省", { 130, 124, 152, 255 },
+    -- 两端标签写清楚它量的是什么（不写“省/贵”是因为玩家不知道那是银币）
+    UI.Text(sx0 - 12, stripY + 1, 10, "银币少", { 130, 124, 152, 255 },
         NVG_ALIGN_RIGHT + NVG_ALIGN_MIDDLE)
-    UI.Text(sx1 + 12, stripY + 1, 11, "贵", { 130, 124, 152, 255 },
+    UI.Text(sx1 + 12, stripY + 1, 10, "银币多", { 130, 124, 152, 255 },
         NVG_ALIGN_LEFT + NVG_ALIGN_MIDDLE)
 end
 
