@@ -758,6 +758,45 @@ local function TestBeat()
     end
 end
 
+-- ---------------------------------------------------------------- ⑩ 轴布局（预览用纯函数）
+local function TestAxisLayout()
+    local x0, x1 = 100, 1100
+    local OPT = { minGap = 56, minSpan = 120 }
+
+    -- 1) 差距大：首尾应该落到两端
+    local p = ActMap.AxisLayout({ 231, 319, 654 }, x0, x1, OPT)
+    check("轴布局：差距大时首尾靠边", math.abs(p[1] - x0) < 1e-6 and math.abs(p[3] - x1) < 1e-6,
+        string.format("%.1f / %.1f", p[1], p[3]))
+    check("轴布局：保序（小者在左）", p[1] < p[2] and p[2] < p[3],
+        string.format("%.1f %.1f %.1f", p[1], p[2], p[3]))
+
+    -- 2) 353/354/355：只差 1~2，必须排开且不能拉到整屏
+    local q = ActMap.AxisLayout({ 353, 354, 355 }, x0, x1, OPT)
+    local d12, d23 = q[2] - q[1], q[3] - q[2]
+    check("轴布局：银币接近时仍然排开", d12 >= 56 - 1e-6 and d23 >= 56 - 1e-6,
+        string.format("%.1f %.1f", d12, d23))
+    check("轴布局：银币接近时不允许横跨整屏", (q[3] - q[1]) < (x1 - x0) * 0.6,
+        string.format("span=%.1f", q[3] - q[1]))
+
+    -- 3) 三张完全相同：不能重叠，也不能越界
+    local r = ActMap.AxisLayout({ 300, 300, 300 }, x0, x1, OPT)
+    check("轴布局：全相同也能分开", r[2] - r[1] >= 56 - 1e-6 and r[3] - r[2] >= 56 - 1e-6,
+        string.format("%.1f %.1f %.1f", r[1], r[2], r[3]))
+    check("轴布局：全相同时不越界", r[1] >= x0 - 1e-6 and r[3] <= x1 + 1e-6,
+        string.format("%.1f ~ %.1f", r[1], r[3]))
+
+    -- 4) 输入乱序也要按值定位（但返回值与输入同序）
+    local s = ActMap.AxisLayout({ 654, 231, 319 }, x0, x1, OPT)
+    check("轴布局：乱序输入按值定位", s[2] < s[3] and s[3] < s[1],
+        string.format("%.1f %.1f %.1f", s[2], s[3], s[1]))
+
+    -- 5) 长度不一：单张、两张都不炸
+    check("轴布局：单张不炸", #ActMap.AxisLayout({ 5 }, x0, x1, OPT) == 1)
+    local two = ActMap.AxisLayout({ 5, 6 }, x0, x1, OPT)
+    check("轴布局：两张也能分开", two[2] - two[1] >= 56 - 1e-6, string.format("%.1f", two[2] - two[1]))
+    check("轴布局：空输入返回空表", #ActMap.AxisLayout({}, x0, x1, OPT) == 0)
+end
+
 -- ---------------------------------------------------------------- 入口
 -- 引擎里跑的时候日志是逐行落盘的，加一组进度标记，卡住时能一眼看出是哪组
 local GROUPS = {
@@ -770,6 +809,7 @@ local GROUPS = {
     { "结算", TestResolve },
     { "村落掉落", TestVillageDrop },
     { "记账人节拍", TestBeat },
+    { "轴布局", TestAxisLayout },
 }
 
 function Start()

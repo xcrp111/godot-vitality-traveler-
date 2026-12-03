@@ -398,6 +398,60 @@ end
 --   · 至少一张 risk <= 0（给一条不冒险的路）
 --   · 每张卡的 risk 在 [-0.45, +0.45]
 --   · 每张卡都通过 Config.CheckMap
+-- ---------------------------------------------------------------- 轴布局（层卡预览用）
+-- 把一组数值排到一根横轴上，输出每个值的 x 坐标（返回值与输入同序）。
+-- 三条规则：
+--   ① 保序：值小的靠左
+--   ② 保底间距：相邻两点至少 minGap（否则 353/354/355 这种会叠在一起）
+--   ③ 保底跨度：两值差 1 时不能被放大成整屏宽——跨度至少按 minSpan 算
+-- dev/DevActMap.lua 对这个函数有断言。
+---@param values number[]
+---@param x0 number
+---@param x1 number
+---@param opts table|nil  { minGap, minSpan }
+---@return number[] pos
+function ActMap.AxisLayout(values, x0, x1, opts)
+    opts = opts or {}
+    local minGap = opts.minGap or 56
+    local minSpan = opts.minSpan or 120
+    local n = #values
+    local pos = {}
+    if n == 0 then return pos end
+
+    local lo, hi = values[1], values[1]
+    for i = 2, n do
+        if values[i] < lo then lo = values[i] end
+        if values[i] > hi then hi = values[i] end
+    end
+    local spanEff = math.max(hi - lo, minSpan)
+
+    local order = {}
+    for i = 1, n do order[i] = i end
+    table.sort(order, function(a, b)
+        if values[a] == values[b] then return a < b end
+        return values[a] < values[b]
+    end)
+
+    local xs = {}
+    for k, i in ipairs(order) do
+        xs[k] = x0 + (values[i] - lo) / spanEff * (x1 - x0)
+    end
+    for k = 2, n do
+        if xs[k] < xs[k - 1] + minGap then xs[k] = xs[k - 1] + minGap end
+    end
+    local over = xs[n] - x1
+    if over > 0 then
+        for k = 1, n do xs[k] = xs[k] - over end
+    end
+    if xs[1] < x0 then
+        local d = x0 - xs[1]
+        for k = 1, n do xs[k] = xs[k] + d end
+    end
+
+    for k, i in ipairs(order) do pos[i] = xs[k] end
+    return pos
+end
+
 -- ---------------------------------------------------------------- 三张卡的整体修复
 -- 支配卡：一张卡既更难（或同难度）、又给得更少。这种卡在三选一里永远没有选它的理由，
 -- 玩家只是多了一个废选项。实测（2026-11-11）200 次抽卡里有 55 次（27.5%）存在这种卡。

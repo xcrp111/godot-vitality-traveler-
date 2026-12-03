@@ -317,13 +317,16 @@ local function DrawCards()
         if v > hi then hi = v end
     end
     local span = math.max(1, hi - lo)
-    -- 2026-12-02：比例尺加下限。否则 353/354/355 这种只差 1 银币的三张卡
-    -- 会被拉开整个屏宽（看起来像差很多）。下限取 120，让“钱差不多”就真的挤在一起。
-    local spanEff = math.max(span, 120)
+    -- 布局算术抽到 ActMap.AxisLayout（纯函数，DevActMap 里有断言）：
+    -- 保序 + 相邻至少 MIN_GAP + 跨度加下限（否则 353/354/355 会被拉成整屏宽）
+    local vals = {}
+    for i, c in ipairs(View.cards) do vals[i] = c.preview.silver end
+    local positions = ActMap.AxisLayout(vals, sx0, sx1, { minGap = 56, minSpan = 120 })
     local mean = 0
     for _, c in ipairs(View.cards) do mean = mean + c.preview.silver end
     mean = mean / #View.cards
 
+    local spanEff = math.max(span, 120)
     UI.Panel(sx0, stripY, sx1 - sx0, 2, 1, { 62, 56, 84, 255 })
     local mx = sx0 + (mean - lo) / spanEff * (sx1 - sx0)
     local yy = stripY - 7
@@ -334,16 +337,9 @@ local function DrawCards()
 
     local nodes = {}
     for i, c in ipairs(View.cards) do
-        nodes[#nodes + 1] = { idx = i, v = c.preview.silver }
+        nodes[#nodes + 1] = { idx = i, v = c.preview.silver, x = positions[i] or sx0 }
     end
-    table.sort(nodes, function(a, b) return a.v < b.v end)
-    local MIN_GAP = 56
-    for _, n in ipairs(nodes) do
-        n.x = sx0 + (n.v - lo) / spanEff * (sx1 - sx0)
-    end
-    for i = 2, #nodes do
-        if nodes[i].x < nodes[i - 1].x + MIN_GAP then nodes[i].x = nodes[i - 1].x + MIN_GAP end
-    end
+    table.sort(nodes, function(a, b) return a.x < b.x end)
     for _, n in ipairs(nodes) do
         local picked = (n.idx == View.picked)
         local rc = RiskColor(View.cards[n.idx].riskLabel)
