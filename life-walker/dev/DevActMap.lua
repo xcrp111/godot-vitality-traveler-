@@ -797,6 +797,109 @@ local function TestAxisLayout()
     check("轴布局：空输入返回空表", #ActMap.AxisLayout({}, x0, x1, OPT) == 0)
 end
 
+-- ---------------------------------------------------------------- 11 跨层回响
+-- 「这张卡后面接谁」：每张卡必须带一条对下一层的明确后果，且不能有任何一张是纯赚。
+-- 判档必须用绝对 risk，不能用组内相对档名（riskLabel 会被 BreakLabelCollapse 改）。
+local function TestNextEcho()
+    -- 1) 四个档各一条，id 不撞
+    local ids = {}
+    for label, id in pairs({ ["轻松"] = "rested", ["常规"] = "steady", ["吃紧"] = "stirred", ["险恶"] = "bloody" }) do
+        local r = ActMap.NEXT_RULES[id]
+        check("回响：" .. label .. " 档有规则", r ~= nil and r.name ~= nil and r.desc ~= nil, id)
+        if r then
+            check("回响：" .. label .. " 档 id 不重复", ids[r.id] == nil, r.id)
+            ids[r.id] = true
+            -- 常规是有意的零影响档，不要求它有代价；其余三档必须动到至少一把尺子
+            if id ~= "steady" then
+                check("回响：" .. label .. " 档有代价或有收益",
+                    r.silverMul ~= 1.00 or r.stepPenalty ~= 0 or r.eliteBonus ~= 0, id)
+            end
+        end
+    end
+
+    -- 2) 常规档必须是零影响（它是基准，动了整张表就歪了）
+    local s = ActMap.NextEffectOf({ risk = 0.0 })
+    check("回响：常规档零影响", s.id == "steady" and s.silverMul == 1.00
+        and s.stepPenalty == 0 and s.eliteBonus == 0, s.id)
+
+    -- 3) 用绝对 risk 判档：故意把 riskLabel 写成组内相对档（模拟 BreakLabelCollapse 之后）
+    local fake = { risk = -0.25, riskLabel = "吃紧", labelRelative = true }
+    check("回响：按绝对 risk 判档，不看组内相对档名",
+        ActMap.NextEffectOf(fake).id == "rested", ActMap.NextEffectOf(fake).id)
+    local fake2 = { risk = 0.40, riskLabel = "轻松", labelRelative = true }
+    check("回响：险恶卡不会被相对档名洗成轻松",
+        ActMap.NextEffectOf(fake2).id == "bloody", ActMap.NextEffectOf(fake2).id)
+
+    -- 4) 返回的是新表：改它不污染规则表（否则一次调用就把全局改了）
+    local e = ActMap.NextEffectOf({ risk = 0.2 })
+    local before = ActMap.NEXT_RULES.stirred.silverMul
+    e.silverMul = 99
+    check("回响：返回副本，改它不污染规则表", ActMap.NEXT_RULES.stirred.silverMul == before,
+        ActMap.NEXT_RULES.stirred.silverMul)
+
+    -- 5) 数值都在区间里，且精英最多 +1（不能一口气把下一层变成巢窟）
+    local band = ActMap.INHERIT_BOUNDS
+    local bad = 0
+    for _, id in ipairs({ "rested", "steady", "stirred", "bloody" }) do
+        local inh = ActMap.InheritedOf({ risk = ({ rested = -0.3, steady = 0, stirred = 0.2, bloody = 0.5 })[id] })
+        if inh.silverMul < band.silverMul[1] or inh.silverMul > band.silverMul[2]
+            or inh.eliteBonus > band.eliteBonus[2] or inh.eliteBonus < band.eliteBonus[1]
+            or math.abs(inh.stepPenalty) > band.stepPenalty[2] then
+            bad = bad + 1
+        end
+    end
+    check("回响：四档的传承值都在区间内", bad == 0, bad)
+
+    -- 6) 夹紧真的起作用：手捏一份违规回响（旧存档 / 手调数据），仍然要把它夹回来
+    local clamped = ActMap.InheritOfEffect({ silverMul = 3.0, stepPenalty = 9, eliteBonus = 4 })
+    check("回响：超界的传承值被夹紧",
+        clamped.silverMul <= band.silverMul[2] and math.abs(clamped.stepPenalty) <= band.stepPenalty[2]
+        and clamped.eliteBonus <= band.eliteBonus[2],
+        string.format("%.2f %d %d", clamped.silverMul, clamped.stepPenalty, clamped.eliteBonus))
+    local empty = ActMap.InheritOfEffect(nil)
+    check("回响：空数据退化成零影响",
+        empty.silverMul == 1.00 and empty.stepPenalty == 0 and empty.eliteBonus == 0)
+
+    -- 7) 真抽卡：200 次里每张卡都带 next，且卡面文案能和 risk 对上
+    local N, missing, mismatch, seenIdx = 200, 0, 0, {}
+    for _ = 1, N do
+        local cards = ActMap.RollCards(math.random(1, 20))
+        for _, c in ipairs(cards) do
+            if not c.next or not c.next.id then
+                missing = missing + 1
+            else
+                seenIdx[c.next.id] = true
+                -- 卡面写的后果必须等于「按它现在的 risk 重新算一遍」
+                if c.next.id ~= ActMap.NextEffectOf(c).id then mismatch = mismatch + 1 end
+            end
+        end
+    end
+    check("回响：200 次抽卡每张卡都有 next", missing == 0, missing)
+    check("回响：卡面后果与自身 risk 一致", mismatch == 0, mismatch)
+
+    -- 8) 四档的后果不能重叠：两个名字同一个后果，玩家读不出区别
+    local sig, dup = {}, 0
+    for _, id in ipairs({ "rested", "steady", "stirred", "bloody" }) do
+        local r = ActMap.NEXT_RULES[id]
+        local key = string.format("%.2f/%d/%d", r.silverMul, r.stepPenalty, r.eliteBonus)
+        if sig[key] then dup = dup + 1 end
+        sig[key] = id
+    end
+    check("回响：四档后果互不重叠", dup == 0, dup)
+
+    -- 9) 文案能直接用：一行、带箭头、不为空
+    local line = ActMap.NextEffectLine({ risk = 0.2 })
+    check("回响：卡面文案成形", type(line) == "string" and #line > 8 and line:find("→", 1, true) == 1
+        and not line:find("nil", 1, true), line)
+
+    -- 10) 观测：200 次抽卡里四档是否都能出（出不了说明阀值和实际 risk 分布脱节了）
+    print(string.format("[Act] 回响档位分布（200 次抽卡）：轻松 %s / 常规 %s / 吃紧 %s / 险恶 %s",
+        seenIdx.rested and "有" or "无", seenIdx.steady and "有" or "无",
+        seenIdx.stirred and "有" or "无", seenIdx.bloody and "有" or "无"))
+    check("回响：至少常见三档都出现过",
+        (seenIdx.rested and 1 or 0) + (seenIdx.steady and 1 or 0) + (seenIdx.stirred and 1 or 0) >= 3)
+end
+
 -- ---------------------------------------------------------------- 入口
 -- 引擎里跑的时候日志是逐行落盘的，加一组进度标记，卡住时能一眼看出是哪组
 local GROUPS = {
@@ -810,6 +913,7 @@ local GROUPS = {
     { "村落掉落", TestVillageDrop },
     { "记账人节拍", TestBeat },
     { "轴布局", TestAxisLayout },
+    { "跨层回响", TestNextEcho },
 }
 
 function Start()

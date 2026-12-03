@@ -216,7 +216,7 @@ local function DrawSigil(cx, cy, r, card, tint)
 end
 
 local function DrawCards()
-    local cardW, cardH, gap = 232, 300, 20
+    local cardW, cardH, gap = 232, 340, 20
     local totalW = cardW * 3 + gap * 2
     local x0 = (Config.DESIGN_W - totalW) / 2
     local y0 = 76
@@ -293,11 +293,23 @@ local function DrawCards()
         UI.Text(tx, y + 245, 11, "机遇", S.col.dim)
         UI.Text(tx + 30, y + 244, 13, tostring(p.special), ACCENT.purple)
 
+        -- 底部三行：本卡对「下一层」的回响（新）→ 银币 / 相对分档
+        -- 为什么放在卡上而不是别处：玩家选卡时唯一能看的地方就是这张牌，
+        -- 而「我选它，下一步会变难还是变富」必须和「这一层多贵」同屏才能一起权衡。
+        local nx = card.next
+        if nx then
+            UI.Line(x + 14, y + 280, x + cardW - 14, y + 280, RGBA(rc, 40), 1)
+            UI.Text(x + 16, y + 286, 10, "下一层", S.col.dim)
+            local nC = (nx.id == "steady") and S.col.dim or rc
+            UI.Text(x + 60, y + 285, 11, nx.name, nC)
+            UI.Text(x + 16, y + 299, 10, nx.short or nx.desc, { 158, 152, 180, 255 })
+        end
+
         -- 底栏：银币（左）+ 相对分档（右，右对齐到卡片内边）
         -- M2：「轻松」只描述战斗强度，收益必须自己可读，不能靠比较数字。
         local tierColor = (card.silverTier == 3) and ACCENT.gold or { 190, 183, 212, 255 }
-        UI.Text(x + 16, y + 278, 11, p.silver .. " 银币", S.col.text)
-        UI.Text(x + cardW - 16, y + 277, 13,
+        UI.Text(x + 16, y + 317, 11, p.silver .. " 银币", S.col.text)
+        UI.Text(x + cardW - 16, y + 316, 13,
             (card.silverStars or "") .. " " .. (card.silverLabel or ""),
             tierColor, NVG_ALIGN_RIGHT)
 
@@ -429,6 +441,8 @@ local function DrawAxis()
         local tierColor = (c.silverTier == 3) and ACCENT.gold or { 190, 183, 212, 255 }
         UI.Text(x, axisY + 66, 12, (c.silverStars or "") .. " " .. (c.silverLabel or ""),
             tierColor, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
+        UI.Text(x, axisY + 84, 11, "→ " .. ((c.next and c.next.name) or "-"),
+            { 158, 152, 180, 255 }, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
         UI.Region("axis_" .. n.idx, x - 60, axisY - 70, 120, 150, function()
             View.picked = n.idx
             View.layer = ActMap.GenerateLayer(View.level, View.cards[n.idx])
