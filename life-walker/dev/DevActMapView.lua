@@ -216,7 +216,8 @@ local function DrawSigil(cx, cy, r, card, tint)
 end
 
 local function DrawCards()
-    local cardW, cardH, gap = 232, 340, 20
+    -- 2026-12-04：340 → 316，把下面那条「相对位置」刻度还给全宽（不缩就摆不开）
+    local cardW, cardH, gap = 232, 316, 20
     local totalW = cardW * 3 + gap * 2
     local x0 = (Config.DESIGN_W - totalW) / 2
     local y0 = 76
@@ -244,16 +245,16 @@ local function DrawCards()
         -- 左上角标：关卡号（对应实体卡的花色/点数位置）
         UI.Text(x + 16, y + 16, 10, "第 " .. View.level .. " 关", { 158, 150, 178, 255 })
 
-        -- 牌面窗：深色内凹 + 纹章 + 大字（词条首字）
-        local winX, winY, winW, winH = x + 14, y + 32, cardW - 28, 112
+        -- 牌面窗：深色内凹 + 纹章 + 大字（词条首字）。卡高缩到 316 后窗高 112→96
+        local winX, winY, winW, winH = x + 14, y + 32, cardW - 28, 96
         UI.Panel(winX, winY, winW, winH, 8,
             { 18 + math.floor(rc[1] * 0.05), 15 + math.floor(rc[2] * 0.05), 25 + math.floor(rc[3] * 0.05), 255 },
             RGBA(rc, 60), 1)
         local cx, cy = winX + winW / 2, winY + winH / 2 + 2
-        DrawSigil(cx, cy, 36, card, rc)
+        DrawSigil(cx, cy, 32, card, rc)
         local glyph = FirstChar(card.modName)
         if glyph ~= "" then
-            UI.Text(cx, cy, 36, glyph, RGBA(rc, 205), NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+            UI.Text(cx, cy, 32, glyph, RGBA(rc, 205), NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
         end
 
         -- 牌顶色带：卡片身份的第一眼信号（实体卡的色条/烫边）
@@ -275,41 +276,41 @@ local function DrawCards()
             NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
 
         -- 牌名条
-        UI.Text(x + 16, y + 150, 17, card.templateName, S.col.text)
-        UI.Text(x + 16, y + 172, 12, "× " .. card.modName, ACCENT.cyan)
-        UI.Line(x + 14, y + 188, x + cardW - 14, y + 188, RGBA(rc, 55), 1)
+        UI.Text(x + 16, y + 134, 17, card.templateName, S.col.text)
+        UI.Text(x + 16, y + 156, 12, "× " .. card.modName, ACCENT.cyan)
+        UI.Line(x + 14, y + 172, x + cardW - 14, y + 172, RGBA(rc, 55), 1)
 
         -- 左下：迷你地图（4×4），右下：四项房数 + 银币
-        DrawMiniGrid(card.grid, x + 16, y + 196, 17, 3)
+        DrawMiniGrid(card.grid, x + 16, y + 180, 17, 3)
 
         local tx = x + 112
         local p = card.preview
-        UI.Text(tx, y + 194, 11, "战斗", S.col.dim)
-        UI.Text(tx + 30, y + 193, 13, tostring(p.combat), S.col.text)
-        UI.Text(tx, y + 211, 11, "精英", S.col.dim)
-        UI.Text(tx + 30, y + 210, 13, tostring(p.elite), ACCENT.red)
-        UI.Text(tx, y + 228, 11, "商店", S.col.dim)
-        UI.Text(tx + 30, y + 227, 13, tostring(p.shop), ACCENT.gold)
-        UI.Text(tx, y + 245, 11, "机遇", S.col.dim)
-        UI.Text(tx + 30, y + 244, 13, tostring(p.special), ACCENT.purple)
+        UI.Text(tx, y + 178, 11, "战斗", S.col.dim)
+        UI.Text(tx + 30, y + 177, 13, tostring(p.combat), S.col.text)
+        UI.Text(tx, y + 195, 11, "精英", S.col.dim)
+        UI.Text(tx + 30, y + 194, 13, tostring(p.elite), ACCENT.red)
+        UI.Text(tx, y + 212, 11, "商店", S.col.dim)
+        UI.Text(tx + 30, y + 211, 13, tostring(p.shop), ACCENT.gold)
+        UI.Text(tx, y + 229, 11, "机遇", S.col.dim)
+        UI.Text(tx + 30, y + 228, 13, tostring(p.special), ACCENT.purple)
 
         -- 底部三行：本卡对「下一层」的回响（新）→ 银币 / 相对分档
         -- 为什么放在卡上而不是别处：玩家选卡时唯一能看的地方就是这张牌，
         -- 而「我选它，下一步会变难还是变富」必须和「这一层多贵」同屏才能一起权衡。
         local nx = card.next
         if nx then
-            UI.Line(x + 14, y + 280, x + cardW - 14, y + 280, RGBA(rc, 40), 1)
-            UI.Text(x + 16, y + 286, 10, "下一层", S.col.dim)
+            UI.Line(x + 14, y + 260, x + cardW - 14, y + 260, RGBA(rc, 40), 1)
+            UI.Text(x + 16, y + 266, 10, "下一层", S.col.dim)
             local nC = (nx.id == "steady") and S.col.dim or rc
-            UI.Text(x + 60, y + 285, 11, nx.name, nC)
-            UI.Text(x + 16, y + 299, 10, nx.short or nx.desc, { 158, 152, 180, 255 })
+            UI.Text(x + 60, y + 265, 11, nx.name, nC)
+            UI.Text(x + 16, y + 280, 10, nx.short or nx.desc, { 158, 152, 180, 255 })
         end
 
         -- 底栏：银币（左）+ 相对分档（右，右对齐到卡片内边）
         -- M2：「轻松」只描述战斗强度，收益必须自己可读，不能靠比较数字。
         local tierColor = (card.silverTier == 3) and ACCENT.gold or { 190, 183, 212, 255 }
-        UI.Text(x + 16, y + 317, 11, p.silver .. " 银币", S.col.text)
-        UI.Text(x + cardW - 16, y + 316, 13,
+        UI.Text(x + 16, y + 297, 11, p.silver .. " 银币", S.col.text)
+        UI.Text(x + cardW - 16, y + 296, 13,
             (card.silverStars or "") .. " " .. (card.silverLabel or ""),
             tierColor, NVG_ALIGN_RIGHT)
 
@@ -320,10 +321,9 @@ local function DrawCards()
 
     -- 卡片下方一条细刻度（用户 2026-12-01 反馈：更喜欢竖牌版，因为信息更清楚）
     -- 所以不拿轴换卡片，只把「相对位置」压成一条条：三个小三角按银币排开，选中那张提亮
-    -- 卡片下方只剩 24px（卡片 416 结束、节点图 440 开始），所以这条刻度改成
-    -- 左侧一小段（x 48..300）+ 一行小题，放在节点图上方，不再横跨整屏
-    local stripY = 432
-    local sx0, sx1 = 48, 300
+    -- 卡片缩到 316 后，卡片下方又有 48px 空隙：刻度回到全宽（左 120 / 右 1160）
+    local stripY = 402
+    local sx0, sx1 = 120, 1160
     local lo, hi = 1e18, -1e18
     for _, c in ipairs(View.cards) do
         local v = c.preview.silver
@@ -357,13 +357,16 @@ local function DrawCards()
     for _, n in ipairs(nodes) do
         local picked = (n.idx == View.picked)
         local rc = RiskColor(View.cards[n.idx].riskLabel)
-        local w = picked and 9 or 7
-        local h = picked and 9 or 7
+        local w = picked and 12 or 10
+        local h = picked and 12 or 10
         UI.Panel(n.x - w / 2, stripY - h - 2, w, h, 2, rc,
             picked and ACCENT.cyan or nil, picked and 2 or 0)
     end
-    -- 一行小题说明这条刻度量的是什么，两端不再单独标字（右侧会被说明区占）
-    UI.Text(48, stripY - 17, 10, "银币　少 → 多", { 130, 124, 152, 255 })
+    -- 两端标清楚它量的是银币（全宽版能摆下两个字）
+    UI.Text(sx0 - 12, stripY + 1, 10, "银币少", { 130, 124, 152, 255 },
+        NVG_ALIGN_RIGHT + NVG_ALIGN_MIDDLE)
+    UI.Text(sx1 + 12, stripY + 1, 10, "银币多", { 130, 124, 152, 255 },
+        NVG_ALIGN_LEFT + NVG_ALIGN_MIDDLE)
 end
 
 local function DrawAxis()
@@ -586,7 +589,7 @@ function HandleRender()
         "4×4 节点图 · 金框 = 机遇房 / 死胡同", S.col.dim)
 
     -- 说明区右移、加宽到与三张卡的右边界对齐（1005 vs 卡片 1008），把右侧那片空白吃掉
-    DrawSideInfo(gx + gw + 48, 408, 650)
+    DrawSideInfo(gx + gw + 48, 418, 650)
 
     UI.Text(Config.DESIGN_W - 48, 34, 11, "DevActMapView · 数据来自 ActMap.RollCards / GenerateLayer",
         { 110, 103, 130, 255 }, NVG_ALIGN_RIGHT)
