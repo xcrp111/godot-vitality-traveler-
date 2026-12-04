@@ -320,8 +320,10 @@ local function DrawCards()
 
     -- 卡片下方一条细刻度（用户 2026-12-01 反馈：更喜欢竖牌版，因为信息更清楚）
     -- 所以不拿轴换卡片，只把「相对位置」压成一条条：三个小三角按银币排开，选中那张提亮
-    local stripY = y0 + cardH + 14
-    local sx0, sx1 = 120, 1160
+    -- 卡片下方只剩 24px（卡片 416 结束、节点图 440 开始），所以这条刻度改成
+    -- 左侧一小段（x 48..300）+ 一行小题，放在节点图上方，不再横跨整屏
+    local stripY = 432
+    local sx0, sx1 = 48, 300
     local lo, hi = 1e18, -1e18
     for _, c in ipairs(View.cards) do
         local v = c.preview.silver
@@ -355,16 +357,13 @@ local function DrawCards()
     for _, n in ipairs(nodes) do
         local picked = (n.idx == View.picked)
         local rc = RiskColor(View.cards[n.idx].riskLabel)
-        local w = picked and 12 or 10
-        local h = picked and 12 or 10
+        local w = picked and 9 or 7
+        local h = picked and 9 or 7
         UI.Panel(n.x - w / 2, stripY - h - 2, w, h, 2, rc,
             picked and ACCENT.cyan or nil, picked and 2 or 0)
     end
-    -- 两端标签写清楚它量的是什么（不写“省/贵”是因为玩家不知道那是银币）
-    UI.Text(sx0 - 12, stripY + 1, 10, "银币少", { 130, 124, 152, 255 },
-        NVG_ALIGN_RIGHT + NVG_ALIGN_MIDDLE)
-    UI.Text(sx1 + 12, stripY + 1, 10, "银币多", { 130, 124, 152, 255 },
-        NVG_ALIGN_LEFT + NVG_ALIGN_MIDDLE)
+    -- 一行小题说明这条刻度量的是什么，两端不再单独标字（右侧会被说明区占）
+    UI.Text(48, stripY - 17, 10, "银币　少 → 多", { 130, 124, 152, 255 })
 end
 
 local function DrawAxis()
@@ -578,9 +577,9 @@ function HandleRender()
             { 130, 124, 152, 255 })
     end
 
-    -- 节点图：牌变高了，整块往下挪，格子从 72 收到 58，给底部留出呼吸
-    -- 2026-12-01：卡片下方加了一条「相对位置」细刻度，所以节点图整体再下移 32px
-    local gx, gy, cell, gap = 48, 414, 58, 9
+    -- 节点图：卡片高度涨到 340（多了「下一层」那行）+ 它下面还有一条细刻度，
+    -- 所以整块下移到 440、格子 58→52，避免卡片/刻度被图盖住
+    local gx, gy, cell, gap = 48, 440, 52, 8
     DrawLayerGraph(gx, gy, cell, gap)
     local gw = View.layer.cols * cell + (View.layer.cols - 1) * gap
     UI.Text(gx, gy + View.layer.rows * (cell + gap) + 2, 12,
