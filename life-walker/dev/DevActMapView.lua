@@ -575,8 +575,25 @@ function HandleRender()
     UI.Text(48, 60, 14, "层卡三选一 · 点卡片切换下方节点图（这是 dev 预览，不进正式流程）",
         { 168, 160, 190, 255 })
     if View.axis then DrawAxis() else DrawCards() end
+
+    -- 视图切换按钮：以前只能靠环境变量 ACTMAP_AXIS，上会现场没法改；
+    -- 现在右上角放一个可点按钮，点一下就切（环境变量仍然当初始值）。
+    do
+        local bx, by, bw, bh = 1000, 54, 232, 26
+        local on = View.axis
+        UI.Panel(bx, by, bw, bh, 13,
+            on and RGBA(ACCENT.cyan, 28) or { 255, 255, 255, 12 },
+            on and ACCENT.cyan or { 120, 114, 145, 255 }, 1)
+        UI.Text(bx + 14, by + 7, 12,
+            on and "轴视图（点此回竖牌）" or "竖牌视图（点此看轴）",
+            on and ACCENT.cyan or { 176, 169, 200, 255 })
+        UI.Region("toggle_axis", bx, by, bw, bh, function()
+            View.axis = not View.axis
+        end)
+    end
+
     if View.axis then
-        UI.Text(48, 88, 12, "轴视图（ACTMAP_AXIS=1）· 不设该变量则回到竖牌版",
+        UI.Text(48, 88, 12, "轴版：只比钱和风险，省掉迷你图与房间数（上会解释用）",
             { 130, 124, 152, 255 })
     end
 
