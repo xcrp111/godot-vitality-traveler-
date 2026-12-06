@@ -436,6 +436,65 @@ Opportunity.DEFS = {
             { id = "great_good", p = 0.20, label = "大吉", gain = { silver = 60 }, bonusBuffChance = 0.30, bonusBuff = "purple" },
         },
     },
+
+    -- ============================================================ 2026-12-06 扩池（22 → 26）
+    -- 只加新条目，前面 22 条的数值与文案一个字没动。
+
+    -- 村落第 9 条：村落本来就只能「白拿」，所以这里的两条都在「拿了什么」上分，不在「付不付」上分。
+    {
+        id = "v_spring", kind = "village", weight = 14, minLevel = 1,
+        title = "石头缝里的水",
+        text = "水是温的，从石缝里一点点渗出来，没人知道它从哪儿来。",
+        options = {
+            { label = "捧起来喝", desc = "现在就用掉：回复 18% 生命", gain = { healPct = 0.18 } },
+            { label = "灌满水囊", desc = "留给后面：+15% 护盾", gain = { shieldPct = 0.15 } },
+        },
+    },
+
+    -- 不期而遇第 12、13 条。两条都把「代价」写成代价而不是数字：
+    -- 一条用本层难度换钱（stepRisk），一条用血换局外钱（hpPct），都不跟前 11 条重复。
+    {
+        id = "e_fog", kind = "encounter", weight = 10, minLevel = 2,
+        title = "雾里的近道",
+        text = "雾从两侧同时漫上来。左边的路更短，雪面上没有一个脚印。",
+        options = {
+            {
+                label = "摸黑走左边", desc = "本层后面会更凶：+35 银币",
+                cost = { stepRisk = 1 }, gain = { silver = 35 },
+            },
+            {
+                label = "顺着脚印绕远", desc = "多走半里，喘匀了：回血 10%、+6 经验",
+                gain = { healPct = 0.10, exp = 6 },
+            },
+        },
+    },
+
+    {
+        id = "e_bones", kind = "encounter", weight = 10, minLevel = 5,
+        title = "三根骨箸",
+        text = "老头把三根骨箸摊在布上，说只收一个问题，或者一笔钱。",
+        options = {
+            {
+                label = "押一把", desc = "掷一次骨箸（期望约 +17 银币，赔也只赔 18）",
+                rollId = "c_omen", minLevel = Opportunity.CHANCE_MIN_LEVEL,
+            },
+            { label = "只问不押", desc = "+12 银币", gain = { silver = 12 } },
+        },
+    },
+
+    -- 命运牌桌第 3 张（不新增入口，挂在上面 e_bones 的「押一把」上）：
+    -- 期望 = 0.3×60 + 0.4×10 - 0.3×18 = +16.6，落在测试要求的 15~25 内；
+    -- 比「命运岔口」(≈+16.25) 略高但赔得少（18 对 25），定位是「新手也敢按」的那张。
+    {
+        id = "c_omen", kind = "chance", weight = 100, minLevel = Opportunity.CHANCE_MIN_LEVEL,
+        title = "骨箸",
+        text = "三根骨箸落在布上，两长一短。",
+        roll = {
+            { id = "all_up", p = 0.30, label = "三面朝天", gain = { silver = 60 } },
+            { id = "two_up", p = 0.40, label = "两面朝天", gain = { silver = 10 } },
+            { id = "all_down", p = 0.30, label = "三面朝地", cost = { silver = 18 } },
+        },
+    },
 }
 
 -- ---------------------------------------------------------------- 记账人（节拍）
