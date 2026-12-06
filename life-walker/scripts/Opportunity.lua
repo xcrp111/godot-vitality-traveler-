@@ -472,7 +472,7 @@ Opportunity.DEFS = {
     {
         id = "e_bones", kind = "encounter", weight = 10, minLevel = 5,
         title = "三根骨箸",
-        text = "老头把三根骨箸摊在布上，说只收一个问题，或者一笔钱。",
+        text = "老头把三根骨箸摊在布上；布角压着一张小纸条，数字是记账人的字。",
         options = {
             {
                 label = "押一把", desc = "掷一次骨箸（期望约 +17 银币，赔也只赔 18）",
