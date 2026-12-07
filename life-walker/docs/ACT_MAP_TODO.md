@@ -147,6 +147,8 @@
 | encounter | `e_bones` | 三根骨箸：押一把 → `c_omen` 牌桌；不押 +12 |
 | chance | `c_omen` | 骨箸：.3×60 / .4×10 / .3×−18，期望 +16.6（比命运岔口赔得轻） |
 
+**`gold`（局外金币）暂不用在机遇里**（2026-12-07 核查）：字段通路是通的——`ApplySpec` 有 `g.gold` 分支，`MakeContext` 也有默认 `addGold`（写进 `gainLog.gold`）；但 `Opportunity.Resolve` **目前没有任何真流程调用方**（`scripts/Run.lua` / `Screens.lua` 里搜不到），所以给金币等于只写进 dev 预览日志，玩家界面不会变。等机遇接进真流程再考虑金币型条目。
+
 截至 22 条那一批的新增：
 
 | kind | id | 内容 |
