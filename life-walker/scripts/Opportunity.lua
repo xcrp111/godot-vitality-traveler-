@@ -495,6 +495,65 @@ Opportunity.DEFS = {
             { id = "all_down", p = 0.30, label = "三面朝地", cost = { silver = 18 } },
         },
     },
+
+    -- ============================================================ 2026-12-08 再扩（26 → 30）
+    -- 仍然只加新条目。这一批刻意错开形状：
+    --   村落只能白拿 → 两个选项都是「拿什么」，不是「付不付」
+    --   不期而遇：付银币换情报 / 付血换钱 / 付血换盾 / 风险换钱，四条四种代价
+    {
+        id = "v_grave", kind = "village", weight = 10, minLevel = 3,
+        title = "路边的坟",
+        text = "土是新翻的，碑上没有名字，只用人用炭在上面画了个圈。",
+        options = {
+            { label = "跪下来拜", desc = "心里安稳些：回复 25% 生命", gain = { healPct = 0.25 } },
+            { label = "挖开看看", desc = "坟里没什么值钱的，只有 20 银币", gain = { silver = 20 } },
+        },
+    },
+
+    {
+        id = "e_lantern", kind = "encounter", weight = 10, minLevel = 3,
+        title = "提灯的人",
+        text = "雾里有盏灯在走，不快也不慢，像是知道路。",
+        options = {
+            {
+                label = "跟着灯走", desc = "花 20 银币换一张全层地图",
+                cost = { silver = 20 }, gain = { intel = 1 },
+            },
+            {
+                label = "照原路走", desc = "自己摸：扣 8% 血、+10 经验",
+                cost = { hpPct = 0.08 }, gain = { exp = 10 },
+            },
+        },
+    },
+
+    {
+        id = "e_flood", kind = "encounter", weight = 12, minLevel = 6,
+        title = "河涨了",
+        text = "水漫过石阶，上游传来闷响——还会再涨。",
+        options = {
+            {
+                label = "游过去", desc = "冻得发紧：扣 15% 血，对岸有 48 银币",
+                cost = { hpPct = 0.15 }, gain = { silver = 48 },
+            },
+            {
+                label = "往上游绕", desc = "多爬一段山路：本层风险 +1 档，+25% 护盾",
+                cost = { stepRisk = 1 }, gain = { shieldPct = 0.25 },
+            },
+        },
+    },
+
+    {
+        id = "e_mark", kind = "encounter", weight = 10, minLevel = 4,
+        title = "树皮上的记号",
+        text = "树皮上刻着一道数字，笔画跟记账人写在纸上的那种一样。",
+        options = {
+            { label = "摸一下", desc = "记下了你的名字：+20% 护盾", gain = { shieldPct = 0.20 } },
+            {
+                label = "刮掉卖钱", desc = "他会记住这事：+22 银币，本层风险 +1 档",
+                cost = { stepRisk = 1 }, gain = { silver = 22 },
+            },
+        },
+    },
 }
 
 -- ---------------------------------------------------------------- 记账人（节拍）
