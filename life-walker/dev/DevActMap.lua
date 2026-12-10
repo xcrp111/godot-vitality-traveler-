@@ -902,6 +902,34 @@ end
 
 -- ---------------------------------------------------------------- 入口
 -- 引擎里跑的时候日志是逐行落盘的，加一组进度标记，卡住时能一眼看出是哪组
+-- ---------------------------------------------------------------- 跳层机遇（effects.nextElite）
+-- 机遇系统第一次能改「下一层」。这里只测通道与上限：真正的消费方是 Run（还没接）。
+local function TestNextOpportunity()
+    local ctx = Opportunity.MakeContext({ level = 8, state = { silver = 100, hp = 100, maxHp = 100 } })
+
+    local _, ok, eff = Opportunity.ApplySpec(ctx, { cost = { nextElite = 1 } })
+    check("代价里的 nextElite 能落进 effects", ok and eff.nextElite == 1, eff and tostring(eff.nextElite))
+
+    local _, ok2, eff2 = Opportunity.ApplySpec(ctx, { gain = { nextElite = 1, silver = 10 } })
+    check("收益里的 nextElite 也能落进 effects", ok2 and eff2.nextElite == 1, eff2 and tostring(eff2.nextElite))
+
+    -- 上限：只有不期而遇能改下一层，且一次最多 +1
+    check("村落不允许改下一层", not Opportunity.WithinCap("village", { nextElite = 1 }))
+    check("不期而遇可改下一层 1 档", (Opportunity.WithinCap("encounter", { nextElite = 1 })))
+    check("不期而遇不能一次改 2 档", not Opportunity.WithinCap("encounter", { nextElite = 2 }))
+    check("代价侧也不能超过 1 档", not Opportunity.WithinCap("encounter", nil, { nextElite = 2 }))
+
+    -- 真条目：e_torch 的「拔走火把」必须同时过 CAP 与代价位
+    local torch = Opportunity.DefByID("e_torch")
+    check("e_torch 存在", torch ~= nil)
+    if torch then
+        local opt = torch.options[1]
+        check("e_torch 用代价位写 nextElite", opt.cost ~= nil and opt.cost.nextElite == 1)
+        local pass, reason = Opportunity.WithinCap(torch.kind, opt.gain, opt.cost)
+        check("e_torch 在预算内", pass, reason)
+    end
+end
+
 local GROUPS = {
     { "幕结构", TestActs },
     { "层卡", TestCards },
@@ -914,6 +942,7 @@ local GROUPS = {
     { "记账人节拍", TestBeat },
     { "轴布局", TestAxisLayout },
     { "跨层回响", TestNextEcho },
+    { "跳层机遇", TestNextOpportunity },
 }
 
 function Start()

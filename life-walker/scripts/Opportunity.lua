@@ -54,19 +54,19 @@ Opportunity.MAP_KIND_SET = { encounter = true, wish = true }
 Opportunity.CAP = {
     village = {
         silver = 20, buff = 0, gold = 20, exp = 10,
-        healPct = 0.25, shieldPct = 0.30, item = 1, intel = 1,
+        healPct = 0.25, shieldPct = 0.30, item = 1, intel = 1, nextElite = 0,
     },
     encounter = {
         silver = 50, buff = 1, gold = 25, exp = 15,
-        healPct = 0.45, shieldPct = 0.30, item = 1, intel = 1,
+        healPct = 0.45, shieldPct = 0.30, item = 1, intel = 1, nextElite = 1,
     },
     wish = {
         silver = 40, buff = 1, gold = 30, exp = 30,
-        healPct = 0.50, shieldPct = 0.30, item = 1, intel = 0,
+        healPct = 0.50, shieldPct = 0.30, item = 1, intel = 0, nextElite = 0,
     },
     chance = {
         silver = 60, buff = 1, gold = 30, exp = 20,
-        healPct = 0.35, shieldPct = 0.30, item = 1, intel = 0,
+        healPct = 0.35, shieldPct = 0.30, item = 1, intel = 0, nextElite = 0,
     },
 }
 
@@ -76,6 +76,8 @@ Opportunity.CAP_COST = {
     hpPct = 0.35,
     item = 1,
     stepRisk = 1,
+    -- 跳层代价：单次最多把下一层的精英数推 +1（与 ActMap.NEXT_RULES 的 eliteBonus 同一把尺子）
+    nextElite = 1,
 }
 
 -- 命运岔口的「大凶」地板：生命低于这个比例时，大凶自动降级成小凶
@@ -554,6 +556,26 @@ Opportunity.DEFS = {
             },
         },
     },
+
+    -- ============================================================ 2026-12-10：机遇 → 下一层（跨层回响）
+    -- 第一条跳层的机遇：不改本层，只改下一层的精英数（effects.nextElite）。
+    -- 写在 cost 位而不是 gain 位——「多一间精英房」是坏处，放 cost 里才能被 CAP_COST 管住。
+    -- 尺子与层卡的「惊动巢穴 / 血债」是同一条（ActMap 的 eliteBonus）。
+    {
+        id = "e_torch", kind = "encounter", weight = 10, minLevel = 5,
+        title = "岔路口的火把",
+        text = "火把插在雪里，烧到一半。拔走它，黑暗就记住这条路了。",
+        options = {
+            {
+                label = "拔走火把", desc = "下一层多一间精英房：+25 银币",
+                cost = { nextElite = 1 }, gain = { silver = 25 },
+            },
+            {
+                label = "留它在原地", desc = "让它继续亮着：回血 15%",
+                gain = { healPct = 0.15 },
+            },
+        },
+    },
 }
 
 -- ---------------------------------------------------------------- 记账人（节拍）
@@ -748,14 +770,14 @@ function Opportunity.MakeContext(opts)
 end
 
 -- ---------------------------------------------------------------- 预算核算
-local GAIN_AXES = { "silver", "gold", "exp", "healPct", "shieldPct", "buff", "item", "intel" }
+local GAIN_AXES = { "silver", "gold", "exp", "healPct", "shieldPct", "buff", "item", "intel", "nextElite" }
 
 -- 把 gain 折算成可比较的预算表（buff / item 记成「次数」，不看品质，品质另算）
 ---@return table
 function Opportunity.ValueOf(gain)
     local v = {
         silver = 0, gold = 0, exp = 0, healPct = 0, shieldPct = 0,
-        buff = 0, item = 0, intel = 0, reroll = 0, stepRisk = 0, hpPct = 0,
+        buff = 0, item = 0, intel = 0, reroll = 0, stepRisk = 0, hpPct = 0, nextElite = 0,
     }
     if not gain then return v end
     v.hpPct = (gain.hpPct or 0)
@@ -768,6 +790,7 @@ function Opportunity.ValueOf(gain)
     v.intel = (gain.intel or 0)
     v.reroll = (gain.reroll or 0)
     v.stepRisk = (gain.stepRisk or 0)
+    v.nextElite = (gain.nextElite or 0)
     if gain.buff then v.buff = 1 end
     return v
 end
@@ -939,7 +962,7 @@ end
 ---@return table lines, boolean ok, table effects
 function Opportunity.ApplySpec(ctx, spec, label)
     local lines = {}
-    local effects = { stepRisk = 0 }
+    local effects = { stepRisk = 0, nextElite = 0 }
     local prefix = label and (label .. "：") or ""
 
     -- 先付代价
@@ -965,6 +988,11 @@ function Opportunity.ApplySpec(ctx, spec, label)
             -- 代价型难度提升：由调用方（Run）读 effects.stepRisk 叠进本层 step
             effects.stepRisk = effects.stepRisk + c.stepRisk
             lines[#lines + 1] = prefix .. "这条路更难走（本层后续强度上升）。"
+        end
+        if c.nextElite and c.nextElite > 0 then
+            -- 跳层代价：由调用方（Run）读 effects.nextElite，叠进下一层的 eliteBonus
+            effects.nextElite = effects.nextElite + c.nextElite
+            lines[#lines + 1] = prefix .. "下一层会多出一间精英房。"
         end
     end
 
@@ -1013,6 +1041,10 @@ function Opportunity.ApplySpec(ctx, spec, label)
             effects.stepRisk = effects.stepRisk + g.stepRisk
             lines[#lines + 1] = prefix .. "这条路更难走（本层后续强度上升）。"
         end
+        if g.nextElite and g.nextElite ~= 0 then
+            effects.nextElite = effects.nextElite + g.nextElite
+            lines[#lines + 1] = prefix .. "下一层的精英会变多。"
+        end
     end
 
     if #lines == 0 then lines[#lines + 1] = prefix .. "什么也没发生。" end
@@ -1052,9 +1084,9 @@ end
 ---@return table lines, boolean ok, table effects
 function Opportunity.ResolveRoll(ctx, roll)
     local tier = Opportunity.RollChance(ctx, roll)
-    if not tier then return { "命运没有回应。" }, false, { stepRisk = 0 } end
+    if not tier then return { "命运没有回应。" }, false, { stepRisk = 0, nextElite = 0 } end
     local lines = { "掷出「" .. tier.label .. "」。" }
-    local effects = { stepRisk = 0 }
+    local effects = { stepRisk = 0, nextElite = 0 }
     if tier.cost then
         if tier.cost.silver and (ctx.state.silver or 0) < tier.cost.silver then
             lines[#lines + 1] = ApplySilverLoss(ctx, tier.cost.silver)
@@ -1063,12 +1095,14 @@ function Opportunity.ResolveRoll(ctx, roll)
             for _, l in ipairs(sub) do lines[#lines + 1] = l end
             if not ok then return lines, false, effects end
             effects.stepRisk = effects.stepRisk + (subEffects and subEffects.stepRisk or 0)
+            effects.nextElite = effects.nextElite + (subEffects and subEffects.nextElite or 0)
         end
     end
     if tier.gain then
         local sub, _, subEffects = Opportunity.ApplySpec(ctx, { gain = tier.gain })
         for _, l in ipairs(sub) do lines[#lines + 1] = l end
         effects.stepRisk = effects.stepRisk + (subEffects and subEffects.stepRisk or 0)
+        effects.nextElite = effects.nextElite + (subEffects and subEffects.nextElite or 0)
     end
     if tier.bonusBuff and tier.bonusBuffChance then
         local rand = ctx.rand or math.random

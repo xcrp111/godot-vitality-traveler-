@@ -44,7 +44,7 @@ end
 
 -- 把 cost / gain 表转换成一小段中文，界面和 review 都用这套说法
 local FIELD_ORDER = { "silver", "gold", "exp", "healPct", "hpPct", "shieldPct",
-                      "buff", "item", "intel", "reroll", "stepRisk" }
+                      "buff", "item", "intel", "reroll", "stepRisk", "nextElite" }
 local FIELD_LABEL = {
     silver = "银币", gold = "局外金币", exp = "可分配经验",
     buff = "强化", item = "道具", intel = "全层情报", reroll = "免费重随",
@@ -75,6 +75,9 @@ local function FmtEffect(t, sign)
                 parts[#parts + 1] = string.format("%s重随×%d", sign, v)
             elseif k == "stepRisk" then
                 parts[#parts + 1] = string.format("本层风险 +%d 档", v)
+            elseif k == "nextElite" then
+                -- 跟 sign 无关：不管写在代价位还是收益位，「下一层多一间精英」都是坏处
+                parts[#parts + 1] = string.format("下一层精英 +%d", v)
             end
         end
     end
