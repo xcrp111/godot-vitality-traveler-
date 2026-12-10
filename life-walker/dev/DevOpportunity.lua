@@ -151,12 +151,30 @@ local function DrawEntry(x, y, w, h, d)
         d.text or "", RGB(186, 180, 204, 255))
 
     -- 选项 / 牌桌档位。代价与收益分两段、分两色，一眼看出“拿什么换什么”
+    -- stepRisk 就算写在 gain 里也是坏处，所以单独判一次、用代价色
     local ty = y + 92
+    local function WithoutKey(t, key)
+        if not (t and t[key]) then return t end
+        local c = {}
+        for k, v in pairs(t) do if k ~= key then c[k] = v end end
+        return c
+    end
     local function DrawEffects(yy, cost, gain)
         local cs = FmtEffect(cost, "-")
-        local gs = FmtEffect(gain, "+")
-        if cs ~= "" then UI.Text(x + 132, yy, 11, cs, COL.cost) end
-        if gs ~= "" then UI.Text(x + (cs ~= "" and 316 or 132), yy, 11, gs, COL.gain) end
+        local gs = FmtEffect(WithoutKey(gain, "stepRisk"), "+")
+        local risk = (gain and gain.stepRisk) or 0
+        local gx = x + 132
+        if cs ~= "" then
+            UI.Text(x + 132, yy, 11, cs, COL.cost)
+            gx = x + 316
+        end
+        if gs ~= "" then
+            UI.Text(gx, yy, 11, gs, COL.gain)
+            if gx < x + 316 then gx = gx + 150 end
+        end
+        if risk > 0 then
+            UI.Text(gx, yy, 11, string.format("风险 +%d 档", risk), COL.cost)
+        end
     end
     if d.roll then
         for i, t in ipairs(d.roll) do
