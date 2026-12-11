@@ -7,6 +7,7 @@ local UI = require "UI"
 local S = require "State"
 local Combat = require "Combat"
 local Guild = require "Guild"
+local ActMap = require "ActMap"
 
 local Screens = {}
 
@@ -426,4 +427,79 @@ function Screens.DrawGameOver()
     end, { fontSize = 22, fill = { 52, 34, 38, 255 }, stroke = { 120, 60, 66, 255 } })
 end
 
+
+-- ---------------------------------------------------------------- 层卡三选一（方案 A）
+-- 卡只影响数值与「下一层回响」：地图仍由 Config.PickMainMap 出。
+-- 方案 B（用 ActMap.GenerateLayer 替掉 PickMainMap）没做，写在 README 的未来想法里。
+local function RiskTint(card)
+    local r = card and card.risk or 0
+    if r <= -0.15 then return { 128, 226, 160, 255 } end
+    if r >= 0.12 then return { 255, 190, 120, 255 } end
+    return { 176, 170, 198, 255 }
+end
+
+function Screens.DrawPickCard()
+    local level = S.pickLevel or 1
+    if not S.pickCards then
+        S.pickCards = ActMap.RollCards(level)
+    end
+    local cards = S.pickCards or {}
+
+    UI.Text(64, 36, 34, "第 " .. level .. " 关", S.col.text)
+    UI.Text(64, 82, 16, "选一张牌开始这一层 · 每张牌还会给下一层留一条后果", S.col.dim)
+    UI.Button("pick_back", 64, 112, 120, 32, "返回", function()
+        S.pickCards = nil
+        S.pickLevel = nil
+        S.screen = "menu"
+    end, { fontSize = 14 })
+
+    local cardW, gap = 300, 28
+    local totalW = cardW * 3 + gap * 2
+    local x0 = (Config.DESIGN_W - totalW) / 2
+    local y0, cardH = 168, 400
+
+    for i, card in ipairs(cards) do
+        local x = x0 + (i - 1) * (cardW + gap)
+        local tint = RiskTint(card)
+        local p = card.preview or {}
+        local nx = card.next
+
+        UI.Panel(x, y0, cardW, cardH, 14, S.col.panel, S.col.line, 1)
+        UI.Text(x + 20, y0 + 18, 12, "第 " .. level .. " 关", S.col.dim)
+        UI.Text(x + 20, y0 + 44, 24, card.templateName or "", S.col.text)
+        UI.Text(x + 20, y0 + 78, 14, "× " .. (card.modName or ""), tint)
+
+        UI.Panel(x + 20, y0 + 104, cardW - 40, 1, 0, S.col.line, nil, 0)
+
+        UI.Text(x + 20, y0 + 122, 15, "风险", S.col.dim)
+        UI.Text(x + 76, y0 + 120, 17,
+            string.format("%s %+.2f", card.riskLabel or "", card.risk or 0), tint)
+
+        UI.Text(x + 20, y0 + 154, 15, "银币", S.col.dim)
+        UI.Text(x + 76, y0 + 152, 17, tostring(p.silver or 0), S.col.gold)
+        UI.Text(x + 20, y0 + 180, 15, "战斗", S.col.dim)
+        UI.Text(x + 76, y0 + 178, 17, tostring(p.combat or 0), S.col.text)
+        UI.Text(x + 20, y0 + 206, 15, "精英", S.col.dim)
+        UI.Text(x + 76, y0 + 204, 17, tostring(p.elite or 0), S.col.text)
+        UI.Text(x + 20, y0 + 232, 15, "商店", S.col.dim)
+        UI.Text(x + 76, y0 + 230, 17, tostring(p.shop or 0), S.col.text)
+        UI.Text(x + 20, y0 + 258, 15, "机遇", S.col.dim)
+        UI.Text(x + 76, y0 + 256, 17, tostring(p.special or 0), S.col.text)
+
+        UI.Panel(x + 20, y0 + 290, cardW - 40, 1, 0, S.col.line, nil, 0)
+        UI.Text(x + 20, y0 + 302, 13, "下一层", S.col.dim)
+        if nx then
+            local nc = (nx.id == "steady") and S.col.dim or tint
+            UI.Text(x + 84, y0 + 300, 15, nx.name or "", nc)
+            UI.Text(x + 20, y0 + 326, 13, nx.short or nx.desc or "", S.col.dim)
+        end
+
+        UI.Button("pick_card_" .. i, x + 20, y0 + cardH - 52, cardW - 40, 36, "选这张", function()
+            local chosen = S.pickCards[i]
+            S.pickCards = nil
+            S.pickLevel = nil
+            Run.Start(level, false, chosen)
+        end, { fontSize = 15 })
+    end
+end
 return Screens

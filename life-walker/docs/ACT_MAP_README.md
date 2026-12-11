@@ -345,3 +345,47 @@ ActMap.InheritedOf(card)          -- 真流程要用的那个：NextEffectOf + �
 - 提交前 `DevActMap` 必须 `failures = 0`；改中文则 `check_font` 必须 exit 0
 - 不碰 `life-walker/Play.bat`（别人的未提交改动）
 - 改数值前先跑一次诊断打印，别凭印象改
+
+## 13. 层卡接进真流程（2026-12-11，方案 A）
+
+**只做 A，不做 B。** A 的定义：层卡只影响数值与「下一层回响」，地图仍由 `Config.PickMainMap` 出。
+
+接了什么：
+
+| 位置 | 改动 |
+|---|---|
+| `Run.Start(level, bypassGate, card)` | 多了第三个参数；**不传 card 时行为与以前完全一致** |
+| `S.pendingCardNext` | 存本层卡片的 `next`，下一层开局时消费 |
+| 回响的消费 | `eliteBonus` 会**真的改地图**：把一间 `standard` 换成 `elite`；`silverMul` / `stepPenalty` 只记录并显示，不动平衡表 |
+| `S.screen = "pickCard"` | 新屏幕 `Screens.DrawPickCard`（三张卡、点击选一张） |
+| `Menu.StartLevel` | 改为先进三选一，选完才 `Run.Start(level, false, card)` |
+
+截图调试：`PICK_PREVIEW=1 PICK_LEVEL=5`（直接进三选一，不点菜单）。
+
+**踩到的一个真 bug**：`ActMap.NextEffectOf` 用 `RiskLabel(risk)` 判档，实测 `轻松 -0.107` 也回落到「照常」——
+判档函数与卡面 `riskLabel` 在那条路径上不同步。先加了回退链（`RiskLabel` → `card.riskLabel` → 照常），
+**根因还没查透**，属于已知问题。
+
+## 14. 当前进度与未来想法
+
+**已完成（12-11 状态）**
+
+- 层卡质量：200 次抽卡同档 0、被支配卡 0（断言守）
+- 轴视图 + 细刻度 + 右上角切换按钮
+- 机遇池 31 条 / 51 选项；记账人节拍 3 条；三张赌桌期望 18.00 / 16.25 / 16.60
+- 机遇池预览页 `dev/DevOpportunity.lua`（类型过滤、翻页、CAP 结论、牌桌期望）
+- 层卡三选一接进真流程（方案 A），跨层回响 `eliteBonus` 会真的改地图
+
+**每日一卦（逻辑完成，界面未接）**
+
+- `scripts/Fortune.lua`：64 卦全覆盖、三钱法、变卦、按日期可复现
+- 微 buff：上卦定方向、动爻数定强度，**封顶 5%**
+- `dev/DevFortune.lua`：断言全绿
+- **缺的只有 `Screens.DrawFortune`**——卡在 UI 地盘，等团队定时机
+
+**未来想法（按价值排序）**
+
+1. **方案 B：用 `ActMap.GenerateLayer` 替掉 `Config.PickMainMap`** —— 这才是"层间地图"的完整形态；代价是 20 关设计与平衡要全部重对，约 1~2 天
+2. 机遇池接进真流程（`Opportunity.Offer/Resolve` 在 `Run` 里没有调用方，所以 `stepRisk` / `nextElite` / `gold` 都还没有真正的消费者）
+3. `Screens.DrawFortune`：把每日一卦接进界面
+4. 修掉 `RiskLabel` 与卡面 `riskLabel` 不同步的根因

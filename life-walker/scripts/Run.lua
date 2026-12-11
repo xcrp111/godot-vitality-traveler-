@@ -265,7 +265,7 @@ local function ResetMapPos(run)
     run.roomType = "start"
 end
 
-function Run.Start(level, bypassGate)
+function Run.Start(level, bypassGate, card)
     -- 关卡门槛：步数解锁 + 上一关已通关（测试模式传 bypassGate=true 跳过）
     level = math.max(1, math.min(20, math.floor(level or 1)))
     if not bypassGate then
@@ -297,6 +297,28 @@ function Run.Start(level, bypassGate)
         items = {},
     }
     ResetMapPos(run)
+    -- 跨层回响（方案 A）：上一层选的卡把 eliteBonus 留给本层——真改一间普通战房成精英房。
+    -- silverMul / stepPenalty 暂时只存进 run.inherit 并在界面上显示，不动平衡表。
+    local inherit = S.pendingCardNext
+    if inherit then
+        run.inherit = inherit
+        if (inherit.eliteBonus or 0) > 0 then
+            local done = false
+            for r = run.rows, 1, -1 do
+                for c = run.cols, 1, -1 do
+                    if run.map[r][c] == "standard" then
+                        run.map[r][c] = "elite"
+                        done = true
+                        break
+                    end
+                end
+                if done then break end
+            end
+        end
+    end
+    -- 本层选的卡，留到下一层开局时用（不分叉、不换地图来源）
+    run.card = card
+    S.pendingCardNext = card and card.next or nil
     -- 公会局内特权：初始资金 / 保险 / 预警 / 重随券 / 钥匙
     Guild.StartRun(run, S.data)
     Save.Write(S.data)

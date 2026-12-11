@@ -112,6 +112,12 @@ local function Boot()
     S.selectedLevel = Save.MaxPlayable(S.data)
     S.screen = "menu"
 
+    -- dev 预览：直接进层卡三选一（截图用）。PICK_PREVIEW=1 PICK_LEVEL=5
+    if os and os.getenv and os.getenv("PICK_PREVIEW") == "1" then
+        S.pickLevel = tonumber(os.getenv("PICK_LEVEL") or "") or S.selectedLevel
+        S.screen = "pickCard"
+    end
+
     -- 画面设置：帧率上限（超低端机可以靠它省电/稳帧）
     startStage = "video"
     pcall(function()
@@ -250,6 +256,8 @@ local function DrawFrame()
             Menu.Draw()
         elseif S.screen == "map" then
             Screens.DrawMap()
+        elseif S.screen == "pickCard" then
+            Screens.DrawPickCard()
         elseif S.screen == "combat" then
             Combat.Draw()
         elseif S.screen == "shop" then

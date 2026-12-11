@@ -54,7 +54,10 @@ end
 Menu.FixLoadout = FixLoadout
 
 local function StartLevel()
-    Run.Start(S.selectedLevel)
+    -- 层卡三选一（方案 A）：先选卡，选完再 Run.Start(level, _, card)
+    S.pickLevel = S.selectedLevel
+    S.pickCards = nil
+    S.screen = "pickCard"
 end
 
 local function ClassStatusLines()

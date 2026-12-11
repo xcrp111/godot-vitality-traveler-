@@ -248,7 +248,10 @@ local NEXT_OF_LABEL = {
 ---@return table effect { id, name, desc, silverMul, stepPenalty, eliteBonus }
 function ActMap.NextEffectOf(card)
     local risk = (card and card.risk) or 0
-    local id = NEXT_OF_LABEL[ActMap.RiskLabel(risk)] or "steady"
+    -- 优先用绝对风险档；万一对不上（RiskLabel 与卡面 riskLabel 在修复后可能不同步），
+    -- 退回卡面标签，再退回「照常」。保守优先：不要让卡面写着一个回响、实际给另一个。
+    local id = NEXT_OF_LABEL[ActMap.RiskLabel(risk)]
+        or NEXT_OF_LABEL[card and card.riskLabel or ""] or "steady"
     local r = ActMap.NEXT_RULES[id]
     return {
         id = r.id, name = r.name, desc = r.desc, short = r.short,
