@@ -471,9 +471,16 @@ function Screens.DrawPickCard()
 
         UI.Panel(x + 20, y0 + 104, cardW - 40, 1, 0, S.col.line, nil, 0)
 
+        -- 风险这一行主写**绝对档**（回响就是按它判的）；组内相对档名只当小注，
+        -- 否则会出现「卡面写轻松、下一层却写照常」看上去像矛盾（2026-12-12 复查）
+        local absLabel = ActMap.RiskLabel(card.risk or 0)
         UI.Text(x + 20, y0 + 122, 15, "风险", S.col.dim)
         UI.Text(x + 76, y0 + 120, 17,
-            string.format("%s %+.2f", card.riskLabel or "", card.risk or 0), tint)
+            string.format("%s %+.2f", absLabel, card.risk or 0), tint)
+        if card.riskLabel and card.riskLabel ~= absLabel then
+            UI.Text(x + cardW - 20, y0 + 123, 12, "组内 " .. card.riskLabel,
+                S.col.dim, NVG_ALIGN_RIGHT)
+        end
 
         UI.Text(x + 20, y0 + 154, 15, "银币", S.col.dim)
         UI.Text(x + 76, y0 + 152, 17, tostring(p.silver or 0), S.col.gold)

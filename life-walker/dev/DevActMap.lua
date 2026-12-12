@@ -826,6 +826,39 @@ local function TestNextEcho()
     local fake = { risk = -0.25, riskLabel = "吃紧", labelRelative = true }
     check("回响：按绝对 risk 判档，不看组内相对档名",
         ActMap.NextEffectOf(fake).id == "rested", ActMap.NextEffectOf(fake).id)
+
+    -- 4) 稳定性扫描（2026-12-12 补）：回响只由绝对 risk 决定，
+    --    带上组内相对档名也不能变，并且与卡上已经算好的 next 完全一致。
+    local bad = nil
+    for lv = 1, 20 do
+        for _, c in ipairs(ActMap.RollCards(lv)) do
+            local a = ActMap.NextEffectOf({ risk = c.risk }).id
+            local b = ActMap.NextEffectOf({
+                risk = c.risk, riskLabel = c.riskLabel, labelRelative = c.labelRelative,
+            }).id
+            if a ~= b or a ~= c.next.id then
+                bad = string.format("lv%d(risk=%.3f label=%s rel=%s next=%s)",
+                    lv, c.risk or 0, tostring(c.riskLabel), tostring(c.labelRelative), tostring(c.next.id))
+            end
+        end
+    end
+    check("回响只由绝对 risk 决定（扫 20 关）", bad == nil, bad)
+
+    -- 5) 代价统计：三张卡都落在同一绝对档时，回响会全是「照常」。
+    --    这不是错，但要知道它多常见——否则会以为这个机制一直没生效。
+    local sameTier, totalLv = 0, 0
+    for lv = 1, 20 do
+        local cards = ActMap.RollCards(lv)
+        totalLv = totalLv + 1
+        local l0 = ActMap.RiskLabel(cards[1].risk)
+        local allSame = true
+        for _, c in ipairs(cards) do
+            if ActMap.RiskLabel(c.risk) ~= l0 then allSame = false end
+        end
+        if allSame then sameTier = sameTier + 1 end
+    end
+    print(string.format("[Act] 回响：%d/%d 关的三张卡同一绝对档（那些关的回响会全是「照常」）",
+        sameTier, totalLv))
     local fake2 = { risk = 0.40, riskLabel = "轻松", labelRelative = true }
     check("回响：险恶卡不会被相对档名洗成轻松",
         ActMap.NextEffectOf(fake2).id == "bloody", ActMap.NextEffectOf(fake2).id)
