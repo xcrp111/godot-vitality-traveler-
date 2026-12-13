@@ -963,6 +963,98 @@ local function TestNextOpportunity()
     end
 end
 
+-- ---------------------------------------------------------------- 抽取体检（2026-12-13）
+-- 目的：31 条里有没有「几乎抽不到」或「过于频繁」的条目。
+-- 不算新功能，只把分布打印出来 + 两条护栏；权重一个都不改（改权重是数值决定，要用户拍板）。
+local function TestDrawHealth()
+    -- 固定种子的 LCG：每次跑出来同一批数字，报告可复现
+    local seed = 20261213
+    local function rnd()
+        seed = (1103515245 * seed + 12345) % 2147483648
+        return seed / 2147483648
+    end
+
+    local N = 2000
+    local counts, beatLeak = {}, nil
+
+    local ctx = Opportunity.MakeContext({
+        level = 20, rand = rnd, state = { silver = 100, hp = 80, maxHp = 100 },
+    })
+    for _ = 1, N do
+        local off = Opportunity.Offer(ctx, "encounter")
+        if off then
+            counts[off.id] = (counts[off.id] or 0) + 1
+            if off.beat then beatLeak = off.id end
+        end
+    end
+
+    -- 理论份额：同样条件（lv20）下的 weight 占比
+    local total, usable = 0, {}
+    for _, d in ipairs(Opportunity.ByKind.encounter or {}) do
+        if not d.beatOnly and (d.minLevel or 1) <= 20 then
+            usable[#usable + 1] = d
+            total = total + (d.weight or 1)
+        end
+    end
+
+    local worst, worstId = 0, nil
+    for _, d in ipairs(usable) do
+        local exp = (d.weight or 1) / total * N
+        local got = counts[d.id] or 0
+        local dev = (got - exp) / exp
+        if math.abs(dev) > math.abs(worst) then worst, worstId = dev, d.id end
+        print(string.format("[Act] 体检 %-11s w=%-3d 预期 %6.1f 实际 %4d 偏差 %+5.1f%%",
+            d.id, d.weight or 1, exp, got, dev * 100))
+    end
+
+    check("体检：随机抽取不会放出节拍条目", beatLeak == nil, beatLeak)
+    local missing = nil
+    for _, d in ipairs(usable) do
+        if (counts[d.id] or 0) == 0 then missing = d.id end
+    end
+    check("体检：lv20 每条至少出现一次", missing == nil, missing)
+    check("体检：最大偏差不超过 30%（样本 2000）", math.abs(worst) <= 0.30,
+        string.format("%s %+.1f%%", tostring(worstId), worst * 100))
+
+    -- 村落与得偿所愿也扫一遍（它们不走地图节点，但同样是抽取）
+    for _, kind in ipairs({ "village", "wish" }) do
+        local seen, n = {}, 0
+        local c2 = Opportunity.MakeContext({
+            level = 20, rand = rnd, state = { silver = 100, hp = 80, maxHp = 100 },
+        })
+        for _ = 1, N do
+            local off = Opportunity.Offer(c2, kind)
+            if off then seen[off.id] = (seen[off.id] or 0) + 1; n = n + 1 end
+        end
+        local un, cnt = nil, 0
+        local pool = Opportunity.ByKind[kind] or {}
+        for _, d in ipairs(pool) do
+            -- 带 cond 的条目是条件触发的（例：v_heal 只在血量 ≤70% 才出），
+            -- 当前 ctx 不满足就不出——不算缺陷，不参与「每条至少出现一次」
+            if not d.beatOnly and not d.cond and (d.minLevel or 1) <= 20 then
+                cnt = cnt + 1
+                if not seen[d.id] then un = d.id end
+            end
+        end
+        check(string.format("体检：%s 每条无条件的至少出现一次（共 %d 条）", kind, cnt), un == nil, un)
+        check(string.format("体检：%s 每次都能抽到条目", kind), n == N, tostring(n))
+    end
+
+    -- 前期可用条目数：数字低不低，看每层能用几条（太少就是「前四层只能反复碰到同样两张」）
+    local parts = {}
+    for lv = 1, 20 do
+        local ne, nv = 0, 0
+        for _, d in ipairs(Opportunity.ByKind.encounter or {}) do
+            if not d.beatOnly and (d.minLevel or 1) <= lv then ne = ne + 1 end
+        end
+        for _, d in ipairs(Opportunity.ByKind.village or {}) do
+            if (d.minLevel or 1) <= lv then nv = nv + 1 end
+        end
+        parts[#parts + 1] = string.format("%d:%d/%d", lv, ne, nv)
+    end
+    print("[Act] 可用条目（层:不适而遇/村落） " .. table.concat(parts, "  "))
+end
+
 local GROUPS = {
     { "幕结构", TestActs },
     { "层卡", TestCards },
@@ -976,6 +1068,7 @@ local GROUPS = {
     { "轴布局", TestAxisLayout },
     { "跨层回响", TestNextEcho },
     { "跳层机遇", TestNextOpportunity },
+    { "抽取体检", TestDrawHealth },
 }
 
 function Start()
