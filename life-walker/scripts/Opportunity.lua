@@ -766,6 +766,8 @@ function Opportunity.MakeContext(opts)
         },
         hooks = stubHooks,
         log = gainLog,
+        -- 层卡偏向（nil = 不改分布）。由调用方用 Opportunity.BiasOfTier(卡的风险档) 算好传进来
+        bias = opts.bias,
     }
 end
 
@@ -858,6 +860,47 @@ local function DefUsable(def, ctx)
     return true
 end
 
+-- ---------------------------------------------------------------- 层卡 → 本层机遇偏向（2026-12-14）
+-- 为什么需要：层卡决定「下一层」，机遇池却跟当前层无关。两边本来是两个平行系统。
+-- 现在把它们缝起来：卡面绝险（吃紧/险恶）时，这一层的机遇池向「有代价的 / 带赌桌的」偏一点，
+-- 「有没有风险」成为两边共用的一套词，玩家不用学两套语言。
+--
+-- 注意：偏向只改**权重**，不改 CAP、不改任何数值。并且 bias = nil 时分布必须跟以前完全一样。
+function Opportunity.IsRiskyEntry(d)
+    return Opportunity.IsSevereEntry(d)
+end
+
+-- 「重口」条目的定义：要你付**身体或难度**（血 / 本层风险 / 下一层精英）。
+-- 为什么不算银子、道具、赌桌：① 现在 91% 的条目都收银子，拿它做指标等于没区分；
+-- ② 道具与赌桌是另一种口味（「资源型」），以后要单独做一条轴，不挤在这里。
+function Opportunity.IsSevereEntry(d)
+    for _, opt in ipairs(d.options or {}) do
+        local c = opt.cost
+        if c and (c.hpPct or c.stepRisk or c.nextElite) then return true end
+    end
+    return false
+end
+
+-- 卡的风险档（绝对档）→ 偏向系数。常规档返回 nil（不改分布）。
+function Opportunity.BiasOfTier(label)
+    if label == "吃紧" then return { severe = 1.5, mild = 0.85 } end
+    if label == "险恶" then return { severe = 1.8, mild = 0.75 } end
+    if label == "轻松" then return { severe = 0.6, mild = 1.2 } end
+    return nil
+end
+
+local function WeightOf(d, ctx)
+    local w = d.weight or 1
+    local b = ctx and ctx.bias
+    if not b then return w end
+    if Opportunity.IsSevereEntry(d) then
+        if b.severe then w = w * b.severe end
+    elseif b.mild then
+        w = w * b.mild
+    end
+    return w
+end
+
 -- text / title 允许写成 function(ctx)：同一张卡在不同 mark 下说不同的话，
 -- 但 cost / gain 一个字不变（数值口径不跟着文案跑）。
 local function ResolveField(v, ctx)
@@ -895,7 +938,7 @@ function Opportunity.Offer(ctx, kind, depth, forceId)
             if not d.beatOnly and DefUsable(d, ctx) then usable[#usable + 1] = d end
         end
         if #usable == 0 then return nil end
-        def = WeightedPick(usable, ctx.rand or math.random, function(d) return d.weight or 1 end)
+        def = WeightedPick(usable, ctx.rand or math.random, function(d) return WeightOf(d, ctx) end)
         if not def then return nil end
     end
 

@@ -1055,6 +1055,57 @@ local function TestDrawHealth()
     print("[Act] 可用条目（层:不适而遇/村落） " .. table.concat(parts, "  "))
 end
 
+-- ---------------------------------------------------------------- 机遇偏向（层卡 → 本层池子，2026-12-14）
+-- 只测三件事：无 bias 时分布不变、有 bias 时「有代价的条目」占比上升、
+-- 且偏向后**没有条目被压死**（每条仍会出现）。
+local function TestBias()
+    local function draw(n, bias)
+        local seed = 777
+        local function rnd()
+            seed = (1103515245 * seed + 12345) % 2147483648
+            return seed / 2147483648
+        end
+        local ctx = Opportunity.MakeContext({
+            level = 20, rand = rnd, bias = bias,
+            state = { silver = 100, hp = 80, maxHp = 100 },
+        })
+        local severe, mild, total = 0, 0, 0
+        local seen = {}
+        for _ = 1, n do
+            local off = Opportunity.Offer(ctx, "encounter")
+            if off then
+                total = total + 1
+                seen[off.id] = true
+                local d = Opportunity.DefByID(off.id)
+                if d and Opportunity.IsSevereEntry(d) then severe = severe + 1 else mild = mild + 1 end
+            end
+        end
+        return severe / total, seen
+    end
+
+    local baseSevere = draw(2000, nil)
+    local stirredSevere = draw(2000, Opportunity.BiasOfTier("吃紧"))
+    local restedSevere = draw(2000, Opportunity.BiasOfTier("轻松"))
+
+    check("偏向：常规档不给 bias", Opportunity.BiasOfTier("常规") == nil)
+    check("偏向：险恶比吃紧更偏",
+        Opportunity.BiasOfTier("险恶").severe > Opportunity.BiasOfTier("吃紧").severe)
+    check(string.format("偏向：吃紧档「重口条目」占比上升（%0.1f%% → %0.1f%%）",
+        baseSevere * 100, stirredSevere * 100), stirredSevere - baseSevere >= 0.05)
+    check(string.format("偏向：轻松档「重口条目」占比下降（%0.1f%% → %0.1f%%）",
+        baseSevere * 100, restedSevere * 100), baseSevere - restedSevere >= 0.05)
+
+    -- 偏向后仍然每条都能出现（不能把「温和」的那半边压死）
+    local _, seenStirred = draw(2000, Opportunity.BiasOfTier("吃紧"))
+    local missing = nil
+    for _, d in ipairs(Opportunity.ByKind.encounter or {}) do
+        if not d.beatOnly and not d.cond and (d.minLevel or 1) <= 20 and not seenStirred[d.id] then
+            missing = d.id
+        end
+    end
+    check("偏向：吃紧档下仍无条目被压死", missing == nil, missing)
+end
+
 local GROUPS = {
     { "幕结构", TestActs },
     { "层卡", TestCards },
@@ -1069,6 +1120,7 @@ local GROUPS = {
     { "跨层回响", TestNextEcho },
     { "跳层机遇", TestNextOpportunity },
     { "抽取体检", TestDrawHealth },
+    { "机遇偏向", TestBias },
 }
 
 function Start()

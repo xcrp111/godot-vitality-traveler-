@@ -8,6 +8,7 @@ local S = require "State"
 local Combat = require "Combat"
 local Guild = require "Guild"
 local ActMap = require "ActMap"
+local Opportunity = require "Opportunity"
 
 local Screens = {}
 
@@ -505,6 +506,9 @@ function Screens.DrawPickCard()
             local chosen = S.pickCards[i]
             S.pickCards = nil
             S.pickLevel = nil
+            -- 层卡 → 本层机遇偏向：这里算好档位系数，Run.Start 只负责存进 run.bias。
+            -- （机遇系统还没接真流程，所以这是「就差一行」的预留：MakeContext{ bias = run.bias }）
+            S.pendingBias = Opportunity.BiasOfTier(ActMap.RiskLabel(chosen.risk or 0))
             Run.Start(level, false, chosen)
         end, { fontSize = 15 })
     end
