@@ -1106,6 +1106,50 @@ local function TestBias()
     check("偏向：吃紧档下仍无条目被压死", missing == nil, missing)
 end
 
+-- ---------------------------------------------------------------- 双向链路（2026-12-15）
+-- 两个方向必须共用同一把尺（绝对风险档）：
+--   向下：卡 → 下一层的回响（银币倍率 / 倍率 / 精英房）
+--   向内：卡 → 本层的机遇池偏向（重口条目权重）
+-- 这里只断言「两边对同一张卡永远说一致的话」，不重新实现任何规则。
+local function TestTwoWayLink()
+    local riskOf = { ["轻松"] = -0.30, ["常规"] = 0.00, ["吃紧"] = 0.20, ["险恶"] = 0.40 }
+    local nextOf = { ["轻松"] = "rested", ["常规"] = "steady", ["吃紧"] = "stirred", ["险恶"] = "bloody" }
+
+    for _, label in ipairs({ "轻松", "常规", "吃紧", "险恶" }) do
+        local risk = riskOf[label]
+        local nx = ActMap.NextEffectOf({ risk = risk })
+        local bias = Opportunity.BiasOfTier(ActMap.RiskLabel(risk))
+        check("双向：" .. label .. " 对应回响正确", nx.id == nextOf[label], nx.id)
+        if label == "常规" then
+            check("双向：常规档两边都不动", bias == nil and nx.eliteBonus == 0 and nx.silverMul == 1.00)
+        else
+            local severe = bias and bias.severe or 1
+            local harsher = (label == "吃紧" or label == "险恶")
+            check("双向：" .. label .. " 两个方向同向",
+                (harsher and severe > 1 and nx.eliteBonus >= 1)
+                or (not harsher and severe < 1 and nx.silverMul < 1.00),
+                string.format("severe=%.2f elite=%s mul=%.2f", severe, tostring(nx.eliteBonus), nx.silverMul))
+        end
+    end
+
+    -- 扫 20 关的真实卡：每张卡的 bias 与 next 必须同时存在，且方向不打架
+    local clash = nil
+    for lv = 1, 20 do
+        for _, c in ipairs(ActMap.RollCards(lv)) do
+            local label = ActMap.RiskLabel(c.risk or 0)
+            local bias = Opportunity.BiasOfTier(label)
+            local nx = c.next
+            if not nx then clash = string.format("lv%d %s 无 next", lv, tostring(c.id)) end
+            if bias and nx then
+                local harsher = (label == "吃紧" or label == "险恶")
+                if harsher and nx.eliteBonus < 1 then clash = string.format("lv%d %s 偏向更重但下一层没变重", lv, tostring(c.id)) end
+                if label == "轻松" and nx.silverMul >= 1 then clash = string.format("lv%d %s 偏向更轻但下一层没变轻", lv, tostring(c.id)) end
+            end
+        end
+    end
+    check("双向：20 关扫描无冲突（同档两边同向）", clash == nil, clash)
+end
+
 local GROUPS = {
     { "幕结构", TestActs },
     { "层卡", TestCards },
@@ -1121,6 +1165,7 @@ local GROUPS = {
     { "跳层机遇", TestNextOpportunity },
     { "抽取体检", TestDrawHealth },
     { "机遇偏向", TestBias },
+    { "双向链路", TestTwoWayLink },
 }
 
 function Start()
