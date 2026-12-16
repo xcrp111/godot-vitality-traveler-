@@ -5,6 +5,7 @@ local Save = require "Save"
 local Guild = require "Guild"
 local UI = require "UI"
 local S = require "State"
+local Opportunity = require "Opportunity"
 
 -- 释放摇杆输入（原来是 VirtualControls.Clear 负责，现在摇杆是自绘的）
 local function ReleaseInput()
@@ -302,17 +303,19 @@ function Run.Start(level, bypassGate, card)
     local inherit = S.pendingCardNext
     if inherit then
         run.inherit = inherit
-        if (inherit.eliteBonus or 0) > 0 then
-            local done = false
-            for r = run.rows, 1, -1 do
-                for c = run.cols, 1, -1 do
-                    if run.map[r][c] == "standard" then
-                        run.map[r][c] = "elite"
-                        done = true
-                        break
-                    end
+    end
+    -- 下一层精英房 = 卡的回响 eliteBonus + 机遇给的 nextElite（两路都在这叠）
+    local extraElite = S.pendingExtraElite or 0
+    S.pendingExtraElite = nil
+    local eliteBonus = ((inherit and inherit.eliteBonus) or 0) + extraElite
+    if eliteBonus > 0 then
+        local need = eliteBonus
+        for r = run.rows, 1, -1 do
+            for c = run.cols, 1, -1 do
+                if need > 0 and run.map[r][c] == "standard" then
+                    run.map[r][c] = "elite"
+                    need = need - 1
                 end
-                if done then break end
             end
         end
     end
@@ -542,7 +545,7 @@ function Run.EnterRoom(roomType)
         S.screen = "event"
     else
         local Combat = require "Combat"
-        S.combat = Combat.Start(run, roomType, run.step)
+        S.combat = Combat.Start(run, roomType, run.step + (run.stepBias or 0))
         S.screen = "combat"
     end
 end
@@ -1066,98 +1069,87 @@ local function PickEventDef()
     return roll
 end
 
+-- ---------------------------------------------------------------- 机遇 vs 旧事件（2026-12-16）
+-- 以前这里写死了两个事件；现在内容来自机遇池：Opportunity.Offer(ctx, "encounter")。
+-- 界面不变，仍是 Screens.DrawEvent（title / text / options / result 四件套）。
+local function BuildOppCtx(run)
+    local p = run.player
+    local function copyBack(ctx)
+        run.silver = ctx.state.silver
+        p.hp = math.max(1, math.min(ctx.state.maxHp, ctx.state.hp))
+    end
+    local ctx = Opportunity.MakeContext({
+        level = run.level,
+        bias = run.bias,
+        state = {
+            silver = run.silver, hp = p.hp, maxHp = p.maxHp,
+            items = (run.items and #run.items) or 0,
+        },
+        hooks = {
+            grantBuff = function(rarity)
+                local bf = Run.GrantRandomBuff(p, rarity)
+                return bf and bf.name or "强化"
+            end,
+            addGold = function(n) S.data.gold = (S.data.gold or 0) + n end,
+            addExp = function(n) S.data.exp = (S.data.exp or 0) + n end,
+            addItem = function(n)
+                for _ = 1, (n or 1) do Run.AddItem("potion_small") end
+            end,
+            useItem = function(n)
+                for _, it in ipairs(run.items or {}) do
+                    if (it.count or 0) >= (n or 1) then
+                        it.count = it.count - (n or 1)
+                        return true
+                    end
+                end
+                return false
+            end,
+            reveal = function() end,
+            reroll = function() end,
+        },
+    })
+    return ctx, copyBack
+end
+
 function Run.OpenEvent()
     ReleaseInput()
     local run = S.run
-    local p = run.player
-    local id = PickEventDef()
+    local ctx, copyBack = BuildOppCtx(run)
+    local offer = Opportunity.Offer(ctx, "encounter")
     local ev
-
-    if id == 1 then
-        local bet = math.floor(run.silver * 0.3)
+    if not offer then
         ev = {
-            title = "流浪商人的骰子赌局",
-            text = "商人晃了晃骰盅：「押上你三成银币，掷出 4 点以上，我双倍还你。」",
-            options = {},
+            title = "空房间",
+            text = "什么也没有，只有风吹进来的声音。",
+            options = { { label = "退出来", enabled = true, action = function() return "你退了出来。" end } },
         }
-        ev.options[1] = {
-            label = "押注 " .. bet .. " 银币",
-            enabled = bet >= 5,
+        ev.result = nil
+        run.event = ev
+        return
+    end
+    ev = { title = offer.title or "", text = offer.text or "", options = {} }
+    for i, opt in ipairs(offer.options) do
+        ev.options[i] = {
+            label = opt.label or "",
+            enabled = opt.enabled ~= false,
             action = function()
-                local roll = math.random(1, 6)
-                if roll >= 4 then
-                    run.silver = run.silver + bet
-                    return string.format("掷出 %d 点，赢得 %d 银币。", roll, bet)
-                else
-                    run.silver = run.silver - bet
-                    return string.format("掷出 %d 点，输掉 %d 银币。", roll, bet)
+                local lines, ok, effects = Opportunity.Resolve(ctx, offer, i)
+                copyBack(ctx)
+                if effects then
+                    if (effects.stepRisk or 0) > 0 then
+                        run.stepBias = (run.stepBias or 0) + effects.stepRisk
+                    end
+                    if (effects.nextElite or 0) > 0 then
+                        S.pendingExtraElite = (S.pendingExtraElite or 0) + effects.nextElite
+                    end
                 end
-            end,
-        }
-        ev.options[2] = {
-            label = "花 10 银币买一张随机 Buff",
-            enabled = run.silver >= 10,
-            action = function()
-                run.silver = run.silver - 10
-                local bf = Run.GrantRandomBuff(p)
-                return "商人塞给你一张「" .. bf.name .. "」：" .. bf.desc
-            end,
-        }
-    elseif id == 2 then
-        ev = {
-            title = "遗忘的藏宝洞",
-            text = "洞里摆着三张背面朝上的卡牌，最里面还压着一小袋银币。",
-            options = {},
-        }
-        for i = 1, 3 do
-            ev.options[i] = {
-                label = "翻开第 " .. i .. " 张卡",
-                enabled = true,
-                action = function()
-                    local rarity = ({ "white", "blue", "purple" })[math.random(1, 3)]
-                    local bf = Run.GrantRandomBuff(p, rarity)
-                    return "卡牌化作「" .. bf.name .. "」：" .. bf.desc
-                end,
-            }
-        end
-        ev.options[4] = {
-            label = "不翻牌，拿走 30 银币",
-            enabled = true,
-            action = function()
-                run.silver = run.silver + 30
-                return "你拿走钱袋，获得 30 银币。"
-            end,
-        }
-    else
-        local cost = math.floor(p.maxHp * 0.3)
-        ev = {
-            title = "篝火旁的陌生人",
-            text = "陌生人往火里添了根柴：「用一点血，换一点运气，公平交易。」",
-            options = {},
-        }
-        ev.options[1] = {
-            label = "献出 " .. cost .. " 生命，换 1 个金色 Buff",
-            enabled = p.hp > cost,
-            action = function()
-                p.hp = math.max(1, p.hp - cost)
-                local bf = Run.GrantRandomBuff(p, "gold")
-                return "火光一闪，你获得「" .. bf.name .. "」：" .. bf.desc
-            end,
-        }
-        ev.options[2] = {
-            label = "只烤火，恢复 50% 生命",
-            enabled = true,
-            action = function()
-                local amount = Run.Heal(p, 0.5)
-                return string.format("你恢复 %d 点生命。", math.floor(amount))
+                return table.concat(lines or {}, " ")
             end,
         }
     end
-
     ev.result = nil
     run.event = ev
 end
-
 function Run.ChooseEvent(index)
     local run = S.run
     local ev = run and run.event

@@ -118,6 +118,13 @@ local function Boot()
         S.screen = "pickCard"
     end
 
+    -- dev 预览：直接开一局并弹一个机遇房（截图用）。EVENT_PREVIEW=1 EVENT_LEVEL=5
+    if os and os.getenv and os.getenv("EVENT_PREVIEW") == "1" then
+        Run.Start(tonumber(os.getenv("EVENT_LEVEL") or "") or 5, true)
+        Run.OpenEvent()
+        S.screen = "event"
+    end
+
     -- 画面设置：帧率上限（超低端机可以靠它省电/稳帧）
     startStage = "video"
     pcall(function()
