@@ -321,9 +321,11 @@ function Run.Start(level, bypassGate, card)
     end
     -- 本层选的卡，留到下一层开局时用（不分叉、不换地图来源）
     run.card = card
-    -- 本层机遇偏向（层卡档位 → 池子权重）。Screens 选卡时算好挂上来；
-    -- 真流程里创建 ctx 的地方补一句 `bias = S.run.bias` 就真生效了。
-    run.bias = S.pendingBias
+    -- 本层机遇偏向（层卡档位 → 池子权重）。
+    -- 2026-12-17：以前没清 S.pendingBias，下一层开始（card=nil）时会把上一层的偏向带下去，
+    -- 这里改成「只有传了 card 才取」并立即清掉。
+    run.bias = card and S.pendingBias or nil
+    S.pendingBias = nil
     S.pendingCardNext = card and card.next or nil
     -- 公会局内特权：初始资金 / 保险 / 预警 / 重随券 / 钥匙
     Guild.StartRun(run, S.data)

@@ -125,6 +125,13 @@ local function Boot()
         S.screen = "event"
     end
 
+    -- dev 预览：带一个上一层回响开地图（截图用）。MAP_PREVIEW=1 MAP_INHERIT=stirred|bloody|rested
+    if os and os.getenv and os.getenv("MAP_PREVIEW") == "1" then
+        local ActMap = require "ActMap"
+        S.pendingCardNext = ActMap.NextEffectOf({ risk = (os.getenv("MAP_INHERIT") == "rested") and -0.30 or 0.40 })
+        Run.Start(tonumber(os.getenv("EVENT_LEVEL") or "") or 5, true)
+    end
+
     -- 画面设置：帧率上限（超低端机可以靠它省电/稳帧）
     startStage = "video"
     pcall(function()
