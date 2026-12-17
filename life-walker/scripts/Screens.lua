@@ -55,7 +55,7 @@ function Screens.DrawMap()
     if run.inherit and run.inherit.id ~= "steady" then
         local inh = run.inherit
         local txt = string.format("上一层：%s → %s", inh.name or "", inh.desc or inh.short or "")
-        -- 框宽按字数估：#txt 在 Lua 里是字节数，直接乘会宽出三倍
+        -- 框宽按字数算：#txt 在 Lua 里是字节数，直接乘会宽出三倍
         local chars = select(2, txt:gsub("[^\128-\191]", ""))
         local pw = 30 + chars * 15
         if pw > 860 then pw = 860 end
