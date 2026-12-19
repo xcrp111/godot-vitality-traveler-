@@ -19,6 +19,17 @@ end
 
 local function commit(ok, msg)
     Save.Write(S.data)
+    -- 农场数据变了就同步一份到云端公告板（好友能看到的就这份）
+    if ok and S.data then
+        pcall(function()
+            local CloudFarm = require "CloudFarm"
+            if CloudFarm.Available() then
+                local uid = (GetUserId and GetUserId() or nil)
+                if not uid and clientCloud then uid = clientCloud.userId end
+                CloudFarm.Publish(CloudFarm.BuildDoc(S.data, uid, S.data.playerName or "", os.time()))
+            end
+        end)
+    end
     toast(msg)
     return ok
 end
@@ -73,6 +84,8 @@ local function drawHeader()
     local frUnread = Friend.Unread(S.data)
     UI.Button("farm_friends2", 848, 72, 104, 36,
         frUnread > 0 and ("好友 " .. frUnread) or "好友农场", function()
+            S.farm = false
+            S.farmPlot = nil
             FriendUI.Open()
         end, { fontSize = 13, fill = { 40, 96, 60, 240 }, stroke = { 120, 200, 140 } })
     UI.Button("farm_close", 960, 72, 100, 36, "关闭 Esc", function()
@@ -374,6 +387,8 @@ local function drawSlimHeader()
     local unread = Friend.Unread(S.data)
     UI.Button("farm_friends", 1058, 12, 104, 32,
         unread > 0 and ("好友 " .. unread) or "好友农场", function()
+            S.farm = false
+            S.farmPlot = nil
             FriendUI.Open()
         end, { fontSize = 13, fill = { 40, 96, 60, 240 }, stroke = { 120, 200, 140 } })
     UI.Button("farm_close", 1170, 12, 92, 32, "关闭 Esc", function()
@@ -459,7 +474,7 @@ local function drawPlotCard()
     end
     local info = Farm.PlotInfo(S.data, idx)
     local f = Farm.Roll(S.data)
-    local w, h = 900, 96
+    local w, h = 760, 96
     local x, y = (Config.DESIGN_W - w) / 2, 616
     UI.Panel(x, y, w, h, 14, { 16, 18, 14, 242 }, { 90, 110, 90, 220 }, 1)
 
@@ -542,7 +557,7 @@ local function drawFarmTabArt()
         end, { fontSize = 15, fill = { 46, 78, 54, 255 }, stroke = { 130, 210, 150, 255 } })
     end
     if S.dev then
-        UI.Button("farm_dev_next", 24, 664, 132, 30, "下一阶段（选中）", function()
+        UI.Button("farm_dev_next", 1032, 664, 72, 30, "推进", function()
             local n = Farm.DebugNextStage(S.data, S.farmPlot)
             Save.Write(S.data)
             if n > 0 then
@@ -551,12 +566,12 @@ local function drawFarmTabArt()
                 toast("选一块生长中的地再点", 1.8)
             end
         end, { fontSize = 11 })
-        UI.Button("farm_dev_ripe", 164, 664, 110, 30, "全部成熟", function()
+        UI.Button("farm_dev_ripe", 1112, 664, 72, 30, "全熟", function()
             Farm.DebugRipenAll(S.data)
             Save.Write(S.data)
             toast("测试：所有作物已成熟")
         end, { fontSize = 12 })
-        UI.Button("farm_dev_rep", 282, 664, 110, 30, "声望 +100", function()
+        UI.Button("farm_dev_rep", 1192, 664, 72, 30, "声望", function()
             Farm.DebugAddRep(S.data, 100)
             Save.Write(S.data)
             toast("测试：声望 +100")

@@ -9,7 +9,7 @@
     "id": "1063480020"
   },
   "entry": "main.lua",
-  "version": "1.0.119",
+  "version": "1.0.149",
   "taptap_publish": {
     "title": "生命行者",
     "category": "action",
@@ -19,18 +19,18 @@
     "developer_id": 507371
   },
   "test_qrcode": {
-    "url": "https://img-tc.tapimg.com/market/images/FqxJVZP6H3n1ZskSCeSokbzuycKJ.png",
-    "generated_at": "2026-11-26T15:05:06.157Z",
+    "url": "https://img-tc.tapimg.com/market/images/FvJpFssh5Hla_rGxgBI-jv41ZWyu.png",
+    "generated_at": "2026-12-13T15:27:09.020Z",
     "pending_upload": null,
-    "preview_url": "https://www.taptap.cn/qrcode/miniapp?id=tapmc12tea8wmdpl3t&type=develop&version_id=602830",
+    "preview_url": "https://www.taptap.cn/qrcode/miniapp?id=tapmc12tea8wmdpl3t&type=develop&version_id=817457",
     "mode": "develop",
-    "game_version": "1.0.118",
-    "map_version": "119",
-    "version_id": "602830",
+    "game_version": "1.0.148",
+    "map_version": "149",
+    "version_id": "817457",
     "miniapp_id": "tapmc12tea8wmdpl3t"
   },
   "metadata": {
-    "updated_at": "2026-11-26T15:05:06.157Z"
+    "updated_at": "2026-12-13T15:27:09.020Z"
   },
   "assets": {
     "icon_url": "https://img.tapimg.com/market/images/ef4719159691d7db73760cadfc67eac4.png"
@@ -55,7 +55,9 @@
       "icon_url": "https://img.tapimg.com/market/images/ef4719159691d7db73760cadfc67eac4.png"
     },
     "baseGameplayDemoVideoId": 0
-  },
+  }
+
+  ,
   "entry@client": "main.lua",
   "entry@server": "server_main.lua"
 }

@@ -14,6 +14,8 @@ FarmShared.EVENTS = {
     FRIEND_REQUEST = "FarmFriendRequest",
     FRIEND_ACCEPT = "FarmFriendAccept",
     FRIEND_REMOVE = "FarmFriendRemove",
+    PING = "FarmPing",
+    PONG = "FarmPong",
     -- 服务端 → 客户端
     SYNC_RESULT = "FarmSyncResult",
     VISIT_RESULT = "FarmVisitResult",
@@ -21,17 +23,33 @@ FarmShared.EVENTS = {
     FRIEND_RESULT = "FarmFriendResult",
 }
 
+--- 取网络子系统：客户端有 network 全局，服务端不保证有，逐种兜底
+function FarmShared.Network()
+    if network then return network end
+    local tries = { "Network", "ServerNetwork", "NetworkServer" }
+    for _, name in ipairs(tries) do
+        local ok, sub = pcall(function() return GetSubsystem(name) end)
+        if ok and sub then return sub end
+    end
+    return nil
+end
+
 --- 双端都要先注册远程事件
 function FarmShared.RegisterEvents()
-    if not network then
-        print("[FarmNet] 没有 network，跳过远程事件注册")
+    local net = FarmShared.Network()
+    if not net then
+        print("[FarmNet] 找不到网络子系统，跳过远程事件注册")
         return
     end
+    local failed = 0
     for _, name in pairs(FarmShared.EVENTS) do
-        local okReg, err = pcall(function() network:RegisterRemoteEvent(name) end)
-        if not okReg then print("[FarmNet] 注册事件失败 " .. tostring(name) .. ": " .. tostring(err)) end
+        local okReg, err = pcall(function() net:RegisterRemoteEvent(name) end)
+        if not okReg then
+            failed = failed + 1
+            print("[FarmNet] 注册事件失败 " .. tostring(name) .. ": " .. tostring(err))
+        end
     end
-    print("[FarmNet] 远程事件已注册")
+    print("[FarmNet] 远程事件已注册（失败 " .. failed .. " 个）")
 end
 
 function FarmShared.Encode(t)
@@ -56,11 +74,13 @@ function FarmShared.MakePayload(t)
 end
 
 --- 从收到的 eventData 里取出业务载荷（table）
+--- 注意：VariantMap 直接索引不存在的键可能直接抛错，所以一律 pcall 取。
 function FarmShared.ReadPayload(eventData)
-    local raw = eventData and eventData["Data"] or nil
-    if not raw then return {} end
+    if not eventData then return {} end
+    local okGet, raw = pcall(function() return eventData["Data"] end)
+    if not okGet or raw == nil then return {} end
     local okStr, str = pcall(function() return raw:GetString() end)
-    if not okStr or type(str) ~= "string" then return {} end
+    if not okStr or type(str) ~= "string" or str == "" then return {} end
     return FarmShared.Decode(str) or {}
 end
 

@@ -28,8 +28,11 @@ local KEY = FarmShared.KEY
 
 local store_ = {}           -- uid -> doc（内存缓存）
 local codeIndex_ = {}       -- 好友码 -> uid（服务端内存索引；正式上量应换成持久索引）
+local dirty_ = {}           -- uid -> true（标脏待批量落盘）
 local SaveDoc               -- 前向声明：LoadDoc 里分配好友码后要写回
 local connUid_ = {}         -- connKey -> uid
+local conns_ = {}           -- connKey -> connection（心跳广播用）
+local seenUids_ = {}        -- 见过（自报身份/认证过）的 uid；连接身份取不到时靠它认人
 local queue_ = {}           -- uid -> { waiting = 是否正在读云端 }
 
 -- ---------------------------------------------------------------- 存储
@@ -42,7 +45,7 @@ local function cacheUid(uid)
     return store_[uid]
 end
 
---- 读文档：内存有就用内存，否则从 serverCloud 拉（不存在则新建）
+--- 读文档：内存有就用内存，否则从 serverCloud 拉（四槽存储；兼容旧版单槽）
 ---@param uid string
 ---@param cb fun(doc:table)
 local function LoadDoc(uid, cb)
@@ -58,52 +61,140 @@ local function LoadDoc(uid, cb)
         cb(doc)
         return
     end
-    serverCloud:Get(uid, KEY, {
-        ok = function(values)
-            local raw = values and values[KEY] or nil
-            local doc
-            if type(raw) == "string" then
-                doc = FarmShared.Decode(raw)
-            elseif type(raw) == "table" then
-                doc = raw
-            end
-            doc = FarmStore.Ensure(doc) or FarmStore.NewDoc(uid, "", now())
-            doc.uid = uid
-            if not doc.code or doc.code == "" then
-                doc.code = FarmStore.GenerateCode()
-                SaveDoc(doc)
-            end
-            codeIndex_[doc.code] = uid
-            store_[uid] = doc
-            cb(doc)
-        end,
-        error = function(code, reason)
-            print(string.format("[Farm] 读取文档失败 uid=%s code=%s %s", uid, tostring(code), tostring(reason)))
-            local doc = FarmStore.NewDoc(uid, "", now())
-            store_[uid] = doc
-            cb(doc)
-        end,
-    })
+
+    local slots = {}
+    local pending = 0
+    local finished = false
+
+    local function finalize(raw)
+        if finished then return end
+        finished = true
+        local doc
+        if raw then
+            doc = FarmStore.Ensure(raw) or FarmStore.NewDoc(uid, "", now())
+            print("[Farm] 检测到旧版单槽存档，已拆分为 4 个槽")
+            SaveDoc(doc)
+        else
+            local issues
+            doc, issues = FarmStore.FromSlots(slots)
+            for _, msg in ipairs(issues) do print("[Farm] 载入告警：" .. msg) end
+        end
+        doc.uid = uid
+        if not doc.code or doc.code == "" then
+            doc.code = FarmStore.GenerateCode()
+            SaveDoc(doc)
+        end
+        codeIndex_[doc.code] = uid
+        store_[uid] = doc
+        cb(doc)
+    end
+
+    local function step()
+        pending = pending - 1
+        if pending > 0 then return end
+        if type(slots[FarmStore.SLOT.META]) == "table" then
+            finalize(nil)
+            return
+        end
+        -- 四槽里没有 meta：尝试旧版单槽 KEY
+        serverCloud:Get(uid, KEY, {
+            ok = function(values)
+                local raw = values and values[KEY] or nil
+                local legacy = nil
+                if type(raw) == "string" then
+                    legacy = FarmShared.Decode(raw)
+                elseif type(raw) == "table" then
+                    legacy = raw
+                end
+                finalize(legacy)
+            end,
+            error = function(code, reason)
+                print(string.format("[Farm] 读取旧文档失败 uid=%s code=%s %s", uid, tostring(code), tostring(reason)))
+                finalize(nil)
+            end,
+        })
+    end
+
+    for _, name in pairs(FarmStore.SLOT) do
+        pending = pending + 1
+        serverCloud:Get(uid, name, {
+            ok = function(values)
+                slots[name] = values and values[name] or nil
+                step()
+            end,
+            error = function(code, reason)
+                print(string.format("[Farm] 读槽失败 uid=%s slot=%s %s %s",
+                    tostring(uid), tostring(name), tostring(code), tostring(reason)))
+                slots[name] = nil
+                step()
+            end,
+        })
+    end
 end
 
---- 写回 serverCloud（同时更新内存缓存）
+--- 写回 serverCloud：拆成 4 个槽，meta 最后写（同时更新内存缓存）
+local function FlushDoc(doc, cb)
+    doc = FarmStore.Ensure(doc)
+    if not doc then if cb then cb(false) end return end
+    store_[doc.uid] = doc
+    dirty_[doc.uid] = nil
+    if not serverCloud then if cb then cb(true) end return end
+
+    local slots = FarmStore.ToSlots(doc)
+    local names = {}
+    for name in pairs(slots) do names[#names + 1] = name end
+    table.sort(names, function(a, b)
+        if a == FarmStore.SLOT.META then return false end
+        if b == FarmStore.SLOT.META then return true end
+        return a < b
+    end)
+    local pending = #names
+    local okAll = true
+    local function step(ok)
+        if ok == false then okAll = false end
+        pending = pending - 1
+        if pending == 0 and cb then cb(okAll) end
+    end
+    for _, name in ipairs(names) do
+        local payload = FarmShared.Encode(slots[name]) or "{}"
+        if #payload > 11 * 1024 then
+            print(string.format("[Farm] 槽偏大 uid=%s slot=%s %dB",
+                tostring(doc.uid), name, #payload))
+        end
+        serverCloud:Set(doc.uid, name, payload, {
+            ok = function() step(true) end,
+            error = function(code, reason)
+                print(string.format("[Farm] 写槽失败 uid=%s slot=%s %s %s",
+                    tostring(doc.uid), tostring(name), tostring(code), tostring(reason)))
+                step(false)
+            end,
+        })
+    end
+end
+
+--- 批量落盘：把标脏的文档合并写出去（由 FarmServer.Poll 每 5 秒调一次）
+local function FlushDirty()
+    for uid in pairs(dirty_) do
+        local doc = store_[uid]
+        if doc then FlushDoc(doc) end
+    end
+end
+
+--- 写回 serverCloud（同时更新内存缓存）；不传 cb 时标脏、等 Poll 批量落盘
 SaveDoc = function(doc, cb)
     doc = FarmStore.Ensure(doc)
     if not doc then return end
     store_[doc.uid] = doc
+    doc.updatedAt = now()
     if not serverCloud then
         if cb then cb(true) end
         return
     end
-    local payload = FarmShared.Encode(doc)
-    serverCloud:Set(doc.uid, KEY, payload, {
-        ok = function() if cb then cb(true) end end,
-        error = function(code, reason)
-            print(string.format("[Farm] 写文档失败 uid=%s code=%s %s",
-                doc.uid, tostring(code), tostring(reason)))
-            if cb then cb(false) end
-        end,
-    })
+    if not cb then
+        dirty_[doc.uid] = true
+        return
+    end
+    FlushDoc(doc, cb)
 end
 
 -- ---------------------------------------------------------------- 工具
@@ -382,7 +473,10 @@ end
 
 local function HandleClientDisconnected(eventType, eventData)
     local connection = eventData:GetPtr("Connection", "Connection")
-    if connection then connUid_[tostring(connection)] = nil end
+    if connection then
+        connUid_[tostring(connection)] = nil
+        conns_[tostring(connection)] = nil
+    end
 end
 
 -- ---------------------------------------------------------------- 纯逻辑入口
@@ -404,6 +498,7 @@ function FarmServer.Dispatch(uid, eventName, body, replyFn)
             [EV.FRIEND_REQUEST] = HandleFriendRequest,
             [EV.FRIEND_ACCEPT] = HandleFriendAccept,
             [EV.FRIEND_REMOVE] = HandleFriendRemove,
+            [EV.PING] = function() FarmHandlePing(nil, nil) end,
         }
     end
     local handler = HANDLERS[eventName]
@@ -436,6 +531,9 @@ local function OnlineUids()
         local sUid = tostring(uid)
         if sUid ~= "" and not list[sUid] then list[sUid] = true end
     end
+    for uid in pairs(seenUids_) do
+        if uid ~= "" then list[uid] = true end
+    end
     if SERVER_PLAYER_AUTH_INFOS then
         for uid in pairs(SERVER_PLAYER_AUTH_INFOS) do
             local sUid = tostring(uid)
@@ -460,14 +558,19 @@ local function PollOne(uid)
             if type(req) ~= "table" or not req.seq then return end
             if (reqSeq_[uid] or 0) >= req.seq then return end
             reqSeq_[uid] = req.seq
-            FarmServer.Dispatch(uid, req.event, req.payload or {}, function(resp)
+            -- MakeReply 约定是 reply(name, payload)，之前这里只收一个参数，
+            -- 结果 resp 拿到的是事件名字符串，回包永远写不进去（云通道一直不通的根因）
+            FarmServer.Dispatch(uid, req.event, req.payload or {}, function(eventName, resp)
+                resp = resp or {}
                 resp.seq = req.seq
-                resp.event = RESP_KEY
-                serverCloud:Set(uid, RESP_KEY, FarmShared.Encode({
-                    seq = req.seq,
-                    event = req.event,
-                    payload = resp,
-                }))
+                resp.event = req.event
+                pcall(function()
+                    serverCloud:Set(uid, RESP_KEY, FarmShared.Encode({
+                        seq = req.seq,
+                        event = req.event,
+                        payload = resp,
+                    }))
+                end)
             end)
         end,
         error = function() end,
@@ -476,11 +579,29 @@ end
 
 --- 引擎 Update 驱动（服务端每 0.5 秒轮一次）
 function FarmServer.Poll()
+    -- 心跳广播：连上来的连接每 0.5 秒收一次 Pong。
+    -- 这条不依赖客户端先发什么，服务端脚本只要在跑，客户端就一定能看到 —— 用来判断服务端是否活着。
+    pollClock_ = (pollClock_ or 0) + 1
+    if pollClock_ % 300 == 0 then pcall(FlushDirty) end
+    if pollClock_ % 30 == 0 then
+        for _, conn in pairs(conns_) do
+            pcall(function()
+                conn:SendRemoteEvent(EV.PONG, true, FarmShared.MakePayload({
+                    t = os.time(), online = #OnlineUids(), boot = diag_.boot, beat = true,
+                }))
+            end)
+        end
+    end
     if not serverCloud then return end
-    pollClock_ = pollClock_ + 1
     if pollClock_ % 30 ~= 0 then return end     -- 约每 0.5 秒
-    for _, uid in ipairs(OnlineUids()) do
+    local uids = OnlineUids()
+    diag_.polls = (diag_.polls or 0) + 1
+    diag_.online = #uids
+    diag_.serverCloud = serverCloud ~= nil
+    for _, uid in ipairs(uids) do
         PollOne(uid)
+        -- 每 10 次轮询（约 5 秒）写一次心跳，客户端「联机自检」能直接看到服务端在轮询
+        if diag_.polls % 10 == 0 then WriteDiag(uid) end
     end
 end
 
@@ -488,14 +609,17 @@ end
 function FarmServer.Start()
     FarmShared.RegisterEvents()
     SubscribeToEvent("Update", "FarmServerOnUpdate")
-    SubscribeToEvent(EV.SYNC, "FarmHandleSync")
-    SubscribeToEvent(EV.VISIT, "FarmHandleVisit")
-    SubscribeToEvent(EV.OP, "FarmHandleOp")
-    SubscribeToEvent(EV.FRIEND_SEARCH, "FarmHandleFriendSearch")
-    SubscribeToEvent(EV.FRIEND_REQUEST, "FarmHandleFriendRequest")
-    SubscribeToEvent(EV.FRIEND_ACCEPT, "FarmHandleFriendAccept")
-    SubscribeToEvent(EV.FRIEND_REMOVE, "FarmHandleFriendRemove")
-    SubscribeToEvent("ClientDisconnected", "FarmHandleClientDisconnected")
+    SubscribeToEvent(EV.SYNC, FarmHandleSync)
+    SubscribeToEvent(EV.VISIT, FarmHandleVisit)
+    SubscribeToEvent(EV.OP, FarmHandleOp)
+    SubscribeToEvent(EV.FRIEND_SEARCH, FarmHandleFriendSearch)
+    SubscribeToEvent(EV.FRIEND_REQUEST, FarmHandleFriendRequest)
+    SubscribeToEvent(EV.FRIEND_ACCEPT, FarmHandleFriendAccept)
+    SubscribeToEvent(EV.FRIEND_REMOVE, FarmHandleFriendRemove)
+    SubscribeToEvent("ClientDisconnected", FarmHandleClientDisconnected)
+    SubscribeToEvent("ClientConnected", FarmHandleClientConnected)
+    SubscribeToEvent(EV.PING, FarmHandlePing)
+    SubscribeToEvent("ClientReady", FarmHandleClientReady)
     FarmShared.RegisterEvents()
     print("[Farm] 服务端已启动（serverCloud=" .. tostring(serverCloud ~= nil) .. "）")
 end
@@ -515,6 +639,111 @@ function FarmHandleFriendRequest(t, d) HandleFriendRequest(t, d) end
 function FarmHandleFriendAccept(t, d) HandleFriendAccept(t, d) end
 function FarmHandleFriendRemove(t, d) HandleFriendRemove(t, d) end
 function FarmHandleClientDisconnected(t, d) HandleClientDisconnected(t, d) end
+
+--- 从事件里取发起连接（不同引擎版本给的字段/类型不一样，逐种试）
+local function ConnectionOf(eventData)
+    if not eventData then return nil end
+    local tries = {
+        function() return eventData["Connection"]:GetPtr("Connection") end,
+        function() return eventData["Connection"]:GetPtr("Connection", "Connection") end,
+        function() return eventData:GetPtr("Connection", "Connection") end,
+    }
+    for _, fn in ipairs(tries) do
+        local ok, c = pcall(fn)
+        if ok and c then return c end
+    end
+    return nil
+end
+
+--- 解析这次请求属于谁：优先连接身份，其次客户端在载荷里自报的 __uid
+local function UidOf(eventData, body)
+    local connection = ConnectionOf(eventData)
+    local uid = connection and connectionUid(connection) or nil
+    if not uid and type(body) == "table" then
+        local self = body.__uid or body.uid
+        if self ~= nil and tostring(self) ~= "" then uid = tostring(self) end
+    end
+    if uid then seenUids_[tostring(uid)] = true end
+    return uid, connection
+end
+
+-- ClientConnected：记住连接，立刻回一个 Pong（服务端脚本在跑的直接证据）
+function FarmHandleClientConnected(eventType, eventData)
+    local connection = ConnectionOf(eventData)
+    if not connection then return end
+    conns_[tostring(connection)] = connection
+    diag_.connects = (diag_.connects or 0) + 1
+    local uid = connectionUid(connection)
+    print("[Farm] ClientConnected uid=" .. tostring(uid) .. " 连接数=" .. tostring(#OnlineUids()))
+    if uid then WriteDiag(uid) end
+    -- 连接身份常取不到：把平台注入的玩家名单也每人都写一份自检，
+    -- 客户端只要能读到 farm_diag，就说明「服务端脚本在跑 + uid 对得上」。
+    if SERVER_PLAYER_AUTH_INFOS then
+        for playerUid in pairs(SERVER_PLAYER_AUTH_INFOS) do
+            local sUid = tostring(playerUid)
+            if sUid ~= "" then
+                seenUids_[sUid] = true
+                WriteDiag(sUid)
+            end
+        end
+    end
+    pcall(function()
+        connection:SendRemoteEvent(EV.PONG, true, FarmShared.MakePayload({
+            t = os.time(), online = #OnlineUids(), boot = diag_.boot, hello = true,
+        }))
+    end)
+end
+
+-- ClientReady：客户端认证完成，把 uid 写进 diag 并回写给玩家
+function FarmHandleClientReady(eventType, eventData)
+    local body = FarmShared.ReadPayload(eventData)
+    local uid = UidOf(eventData, body)
+    diag_.readyCount = (diag_.readyCount or 0) + 1
+    diag_.lastUid = uid or diag_.lastUid
+    print("[Farm] ClientReady uid=" .. tostring(uid) .. " online=" .. tostring(#OnlineUids()))
+    if uid then WriteDiag(uid) end
+end
+
+-- Ping：证明服务端脚本在跑，并回一个 Pong
+-- 整个函数用 pcall 包住：任何一步解析出错都不能吞掉「回 Pong」这一步，
+-- 否则客户端永远等不到回应，看起来就像服务端没跑。
+function FarmHandlePing(eventType, eventData)
+    local connection, pingUid
+    local okBody, errBody = pcall(function()
+        local body = FarmShared.ReadPayload(eventData)
+        local u, c = UidOf(eventData, body)
+        pingUid, connection = u, c
+        diag_.pings = (diag_.pings or 0) + 1
+        diag_.lastUid = u or diag_.lastUid
+        print("[Farm] 收到 Ping，回 Pong；在线 uid 数=" .. tostring(#OnlineUids())
+            .. " pingUid=" .. tostring(u))
+        if u then WriteDiag(u) end
+    end)
+    if not okBody then
+        diag_.pingErr = tostring(errBody)
+        print("[Farm] 处理 Ping 出错: " .. tostring(errBody))
+    end
+    if connection then
+        pcall(function()
+            connection:SendRemoteEvent(EV.PONG, true, FarmShared.MakePayload({
+                t = os.time(), online = #OnlineUids(), boot = diag_.boot,
+            }))
+        end)
+    elseif pendingReply_ then
+        pendingReply_(EV.PONG, { ok = true, online = #OnlineUids(), boot = diag_.boot })
+    end
+    -- 兜底：取不到发起连接时，广播给所有已知连接。
+    -- 只要客户端能看到 Pong，就证明「客户端→服务端 的事件确实到达了服务端」。
+    for _, conn in pairs(conns_) do
+        if conn ~= connection then
+            pcall(function()
+                conn:SendRemoteEvent(EV.PONG, true, FarmShared.MakePayload({
+                    t = os.time(), online = #OnlineUids(), boot = diag_.boot, bcast = true,
+                }))
+            end)
+        end
+    end
+end
 
 -- 测试用：直接拿内存文档（不经过网络）
 FarmServer._store = store_

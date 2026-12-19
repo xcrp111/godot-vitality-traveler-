@@ -127,7 +127,7 @@ function DevPanel.Draw()
         Farm.DebugRipenAll(d)
         UI.SetToast("农场作物已全部成熟", 1.8)
     end, { 44, 62, 48, 255 })
-    Btn("dev_farmland", rightX, rightY + 144, 200, 38, "农场土地解锁到 9 块", function()
+    Btn("dev_farmland", rightX, rightY + 136, 200, 38, "农场土地解锁到 9 块", function()
         local ff = Farm.Roll(d)
         ff.landCount = 9
         Save.Write(d)
@@ -164,6 +164,15 @@ function DevPanel.Draw()
         UI.SetToast(ok and "正在播 B（OGG 音乐片段）—— 听到请告诉我" or "B 播放失败", 3.0)
     end, { 60, 52, 84, 255 })
 
+    -- 云端农场自检：写快照 → 读回 → 拉榜单找自己
+    Btn("dev_cloudfarm", rightX, bottomY - 46, 110, 38, "云端农场", function()
+        local CloudFarm = require "CloudFarm"
+        local uid = (GetUserId and GetUserId() or nil)
+        if not uid and clientCloud then uid = clientCloud.userId end
+        S.cloudFarm = { stage = "开始", uid = tostring(uid or "") }
+        CloudFarm.SelfTest(S.data, uid, S.data.playerName or "", S.cloudFarm)
+    end, { 44, 52, 88, 255 })
+
     -- 剧情 / 昵称
     Btn("dev_storyreset", colX + 260, bottomY - 46, 200, 38, "重置剧情进度（可重看）", function()
         S.data.storySeen = {}
@@ -182,6 +191,27 @@ function DevPanel.Draw()
     -- 底部说明：入口 + 已有的测试面板
     UI.Text(colX + (colW + 123) * 2, bottomY + 46, 11,
         "「测试战斗面板」自选强化/技能/怪物直接进战斗；「测试关卡」走正常选关流程。", S.col.dim)
+    -- 云端农场自检结果面板
+    if S.cloudFarm then
+        local c = S.cloudFarm
+        local px, py, pw, ph = 200, 150, 880, 320
+        UI.Panel(px, py, pw, ph, 16, { 16, 18, 26, 250 }, S.col.gold, 1)
+        UI.Text(px + 28, py + 20, 24, "云端农场自检", S.col.gold)
+        local lines = {
+            "当前阶段：" .. tostring(c.stage or "-"),
+            "user_id：" .. tostring(c.uid or "-"),
+            "本机待上传作物：" .. tostring(c.docPlots or 0) .. " 块地",
+            "① 写入云端：" .. tostring(c.publish or "进行中…"),
+            "② 读回自己：" .. tostring(c.fetchMine or "等待中…"),
+            "③ 拉取榜单：" .. tostring(c.board or "等待中…"),
+        }
+        for i, line in ipairs(lines) do
+            UI.Text(px + 28, py + 64 + (i - 1) * 32, 15, line, S.col.text)
+        end
+        UI.Button("cloudfarm_close", px + pw - 140, py + ph - 56, 110, 36, "关闭", function()
+            S.cloudFarm = nil
+        end, { fontSize = 15 })
+    end
 end
 
 return DevPanel

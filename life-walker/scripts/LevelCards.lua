@@ -5,6 +5,7 @@ local UI = require "UI"
 local S = require "State"
 local Run = require "Run"
 local ActMap = require "ActMap"
+local Opportunity = require "Opportunity"
 
 local LevelCards = {}
 
@@ -21,12 +22,14 @@ function LevelCards.Choose(i)
     if not st then return end
     local card = st.cards[i]
     if not card then return end
+    -- 层卡 → 本层机遇偏向（只改权重，数值不动）
+    S.pendingBias = Opportunity.BiasOfTier(ActMap.RiskLabel(card.risk or ActMap.RiskOf(card.grid, st.level)))
     local layer = ActMap.GenerateLayer(st.level, card)
     S.levelCards = nil
     if layer then
-        Run.StartWithLayer(st.level, layer)
+        Run.StartWithLayer(st.level, layer, card)
     else
-        Run.Start(st.level)
+        Run.Start(st.level, nil, card)
     end
 end
 
@@ -50,7 +53,7 @@ function LevelCards.Draw()
     UI.Text(640, 94, 14, "三张层卡 = 地形模板 × 层词条，选完直接开打", S.col.dim,
         NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
 
-    local w, h, gap = 340, 424, 30
+    local w, h, gap = 340, 448, 30
     local total = #st.cards * w + (#st.cards - 1) * gap
     local x0 = (Config.DESIGN_W - total) / 2
     for i, card in ipairs(st.cards) do
@@ -65,7 +68,7 @@ function LevelCards.Draw()
         UI.TextBox(x + 20, y + 100, w - 40, 13, (card.mod and card.mod.desc) or "", S.col.dim)
 
         local pv = card.preview or {}
-        local yy = y + 170
+        local yy = y + 160
         for _, r in ipairs({
             { "战斗房", pv.combat or 0 }, { "精英房", pv.elite or 0 },
             { "商店", pv.shop or 0 }, { "机遇", pv.special or 0 },
@@ -74,12 +77,16 @@ function LevelCards.Draw()
             UI.Text(x + 24, yy, 14, r[1], S.col.dim)
             UI.Text(x + w - 24, yy, 14, tostring(r[2]), S.col.text,
                 NVG_ALIGN_RIGHT + NVG_ALIGN_TOP)
-            yy = yy + 24
+            yy = yy + 22
         end
         UI.Text(x + 24, yy + 10, 14, "预期血尘", S.col.dim)
         UI.Text(x + w - 24, yy + 8, 17, tostring(pv.silver or 0), S.col.gold,
             NVG_ALIGN_RIGHT + NVG_ALIGN_TOP)
-        UI.Text(x + 24, yy + 42, 15, "难度：" .. label, col)
+        UI.Text(x + 24, yy + 38, 15, "难度：" .. label, col)
+        if card.next then
+            UI.Text(x + 24, yy + 62, 12, "下一层：" .. (card.next.name or ""), S.col.dim)
+            UI.TextBox(x + 24, yy + 76, w - 48, 11, card.next.short or card.next.desc or "", S.col.dim)
+        end
 
         UI.Button("levelcard_" .. i, x + 24, y + h - 64, w - 48, 46, "选这张",
             function() LevelCards.Choose(i) end,

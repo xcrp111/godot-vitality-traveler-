@@ -34,9 +34,29 @@ function FarmClient.SetTransport(t)
     transport_ = t
 end
 
+--- 引擎要求连接上挂着 scene，客户端→服务端的远程事件才会被路由（官方示例同样这么做）
+local clientScene_ = nil
+local function EnsureConnScene(connection)
+    if not connection then return end
+    local okHas, has = pcall(function() return connection.scene end)
+    if okHas and has then return end
+    if not clientScene_ then
+        local okNew, s = pcall(function()
+            local sc = Scene()
+            sc:CreateComponent("Octree", LOCAL)
+            return sc
+        end)
+        if not okNew or not s then return end
+        clientScene_ = s
+    end
+    pcall(function() connection.scene = clientScene_ end)
+end
+
 --- 默认传输：走引擎 connection
 function FarmClient.UseConnection(connection)
+    FarmClient.lastConn = connection
     if not connection then transport_ = nil; return end
+    EnsureConnScene(connection)
     transport_ = {
         send = function(eventName, payload)
             -- 引擎要求第三参是 VariantMap（直接传字符串会抛 argument #2 is string）
@@ -51,9 +71,27 @@ function FarmClient.UseConnection(connection)
     }
 end
 
+--- 统一带上自报身份：服务端拿不到连接 identity 时靠它认人
+local function SelfUid()
+    local ok, id = pcall(GetUserId)
+    if ok and id ~= nil then return tostring(id) end
+    return nil
+end
+
+--- 给载荷补上 __uid（不改调用方传进来的表）
+local function WithUid(payload)
+    local out = {}
+    if type(payload) == "table" then
+        for k, v in pairs(payload) do out[k] = v end
+    end
+    local uid = SelfUid()
+    if uid then out.__uid = uid end
+    return out
+end
+
 local function send(eventName, payload)
     if not transport_ then return false end
-    transport_.send(eventName, payload or {})
+    transport_.send(eventName, WithUid(payload))
     return true
 end
 
@@ -62,6 +100,12 @@ function FarmClient.OnPacket(eventName, payload)
     if type(payload) == "string" then payload = FarmShared.Decode(payload) or {} end
     if type(payload) ~= "table" then payload = {} end
 
+    if eventName == EV.PONG then
+        FarmClient.lastPongAt = os.time()
+        FarmClient.lastPong = payload
+        print("[FarmNet] 收到服务端 Pong online=" .. tostring(payload.online))
+        return
+    end
     if eventName == EV.SYNC_RESULT then
         FarmClient.uid = payload.uid
         FarmClient.code = payload.code
@@ -138,20 +182,47 @@ function FarmClient.EnableCloudTransport()
     FarmClient.SetTransport({
         send = function(eventName, payload)
             FarmClient.seq = (FarmClient.seq or 0) + 1
+            FarmClient.lastReq = nil
             local req = {
                 seq = FarmClient.seq,
                 event = eventName,
                 payload = payload,
                 at = os.time(),
             }
-            if not cloudWrite(FarmClient.REQ_KEY, FarmShared.Encode(req)) then
+            local encoded = FarmShared.Encode(req)
+            if not cloudWrite(FarmClient.REQ_KEY, encoded) then
                 FarmClient.lastError = "clientCloud 写入失败"
+            else
+                -- 写完立刻回读一次：确认客户端云变量真的落地（不然服务端永远读不到）
+                FarmClient.lastReq = { seq = req.seq, len = #tostring(encoded), echo = nil }
+                cloudRead(FarmClient.REQ_KEY, function(data)
+                    if type(data) == "table" and data.seq then
+                        FarmClient.lastReq.echo = data.seq
+                    end
+                end)
             end
         end,
     })
 end
 
 --- 轮询服务端回包（每帧调，内部自己控频）
+--- 直接向游戏服务器发一个远程事件 Ping（用来确认服务端脚本到底跑没跑）
+function FarmClient.SendPing()
+    local conn = FarmClient.lastConn
+    if not conn then return false end
+    EnsureConnScene(conn)
+    local ok = pcall(function()
+        -- 不带载荷：官方示例里客户端→服务端的事件都是无载荷的，
+        -- 先确认「空事件能不能到服务端」，排除 VariantMap 载荷序列化的问题。
+        conn:SendRemoteEvent(EV.PING, true)
+    end)
+    FarmClient.lastPingAt = os.time()
+    FarmClient.lastPingOk = ok
+    if not ok then FarmClient.lastPingErr = "SendRemoteEvent 失败" end
+    print("[FarmNet] 发送 Ping ok=" .. tostring(ok))
+    return ok
+end
+
 function FarmClient.Poll(now)
     if not FarmClient.cloudMode then return end
     if now - (FarmClient._lastPoll or 0) < 0.5 then return end
@@ -182,7 +253,7 @@ function FarmClient.RegisterEvents()
     print("[FarmNet] 客户端开始注册农场事件（network=" .. tostring(network ~= nil) .. "）")
     local okReg, errReg = pcall(FarmShared.RegisterEvents)
     if not okReg then print("[FarmNet] 注册远程事件异常: " .. tostring(errReg)) end
-    for _, name in pairs({ EV.SYNC_RESULT, EV.VISIT_RESULT, EV.OP_RESULT, EV.FRIEND_RESULT }) do
+    for _, name in pairs({ EV.SYNC_RESULT, EV.VISIT_RESULT, EV.OP_RESULT, EV.FRIEND_RESULT, EV.PONG }) do
         local okSub, errSub = pcall(function() SubscribeToEvent(name, "FarmClientOnPacket") end)
         if okSub then
             print("[FarmNet] 已订阅回包 " .. tostring(name))
@@ -210,6 +281,12 @@ function FarmClient.ReadServerDiag(cb)
                 if type(raw) == "string" then data = FarmShared.Decode(raw)
                 elseif type(raw) == "table" then data = raw end
                 FarmClient.serverDiag = data
+                if data and type(data) == "table" then
+                    print(string.format("[FarmNet] 读到服务端自检 boot=%s connects=%s pings=%s 在线=%s",
+                        tostring(data.boot), tostring(data.connects), tostring(data.pings), tostring(data.online)))
+                else
+                    print("[FarmNet] 服务端自检为空（服务端没写过 farm_diag）")
+                end
                 if cb then cb(data) end
             end,
             error = function(code, reason)

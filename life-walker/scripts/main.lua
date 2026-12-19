@@ -23,6 +23,7 @@ local LevelCards = require "LevelCards"
 local FarmWalk = require "FarmWalk"
 local Cloud = require "Cloud"
 local Art = require "Art"
+local CollEditor = require "CollEditor"
 
 -- 设备端 urhox-libs/Engine/i18n 会把 string.format 换成一个包装函数，而 Lua 5.4 的 %d
 -- 一旦收到「带小数的浮点」（比如 screensize / dpr 得到的 989.53），会直接抛
@@ -151,6 +152,20 @@ local function Boot()
     S.panelMode = nil
     SceneUI.Init()
 
+    -- dev 预览：直接开一局并弹一个机遇房（截图用）。EVENT_PREVIEW=1 EVENT_LEVEL=5
+    if os and os.getenv and os.getenv("EVENT_PREVIEW") == "1" then
+        Run.Start(tonumber(os.getenv("EVENT_LEVEL") or "") or 5, true)
+        Run.OpenEvent()
+        S.screen = "event"
+    end
+
+    -- dev 预览：带一个上一层回响开地图（截图用）。MAP_PREVIEW=1 MAP_INHERIT=stirred|bloody|rested
+    if os and os.getenv and os.getenv("MAP_PREVIEW") == "1" then
+        local ActMap = require "ActMap"
+        S.pendingCardNext = ActMap.NextEffectOf({ risk = (os.getenv("MAP_INHERIT") == "rested") and -0.30 or 0.40 })
+        Run.Start(tonumber(os.getenv("EVENT_LEVEL") or "") or 5, true)
+    end
+
     -- 画面设置：帧率上限（超低端机可以靠它省电/稳帧）
     startStage = "video"
     pcall(function()
@@ -230,6 +245,8 @@ function Start()
     -- 农场联机：只有在真连上服务器时才初始化（单机模式下完全不碰云变量，避免影响排行榜）
     S.farmNetEnabled = false
     pcall(function() SubscribeToEvent("ClientConnected", "HandleFarmClientConnected") end)
+    -- 客户端回包订阅（之前漏了这一步：服务端回了 SyncResult/Pong 也没人接）
+    pcall(function() require("network.FarmClient").RegisterEvents() end)
 
     local ok, err = xpcall(Boot, function(e)
         local tb = e
@@ -286,6 +303,11 @@ function HandleUpdate(eventType, eventData)
     if startError or not S.data then return end   -- 启动失败时只画错误屏
     local okUp, errUp = xpcall(function()
         UI.UpdateToast(dt)
+        -- 进游戏几秒后同步一次云端好友信箱：别人送的种子/浇的水不用等开好友界面才到账
+        if not S.bootCloudSync and S.time > 4 then
+            S.bootCloudSync = true
+            pcall(function() require("FriendUI").SyncCloud(S.data) end)
+        end
         Audio.Update(dt)
         Sfx.Update(dt)
         -- 离开战斗时停掉暴风雪 / 静电场这类循环音效，避免回到菜单还在响
@@ -313,6 +335,8 @@ function HandleUpdate(eventType, eventData)
         if S.screen then
             pcall(function()
                 require("network.FarmClient").Poll(S.time or 0)
+                local okG, GC = pcall(require, "network.GuildClient")
+                if okG and GC then GC.Poll(S.time or 0) end
             end)
         end
 
@@ -328,6 +352,30 @@ function HandleUpdate(eventType, eventData)
                     hasConn = okC and conn ~= nil
                 end
                 if hasConn then
+                    pcall(function() FarmClient.lastConn = network:GetServerConnection() end)
+                    -- 公会：自动走云通道同步一次（顺带作为“服务端活着”的第二路探针）
+                    if not S.guildClock or S.time - S.guildClock > 3 then
+                        S.guildClock = S.time
+                        pcall(function()
+                            local GC = require "network.GuildClient"
+                            if not GC.synced then
+                                local uid = GetUserId and GetUserId() or nil
+                                if uid then GC.SetIdentity(uid, "") end
+                                if not GC.cloudMode then GC.EnableCloudTransport() end
+                                GC.Sync()
+                            end
+                        end)
+                    end
+                    -- 定期读服务端自检（服务端把状态写进玩家云变量）
+                    if not S.farmDiagClock or S.time - S.farmDiagClock > 2 then
+                        S.farmDiagClock = S.time
+                        pcall(function() FarmClient.ReadServerDiag() end)
+                    end
+                    -- 每 3 秒发一次远程事件 Ping：能收到 Pong 就说明服务端脚本在跑
+                    if not S.farmPingClock or S.time - S.farmPingClock > 3 then
+                        S.farmPingClock = S.time
+                        pcall(function() FarmClient.SendPing() end)
+                    end
                     S.farmNetTries = (S.farmNetTries or 0) + 1
                     if S.farmNetTries <= 60 then
                         if not FarmClient.cloudMode then
@@ -373,11 +421,16 @@ local function DrawFrame()
         elseif S.screen == "title" then
             TitleUI.Draw()
         elseif S.screen == "menu" then
-            if S.levelCards then
+            if CollEditor.Active() then
+                -- 编辑器里只画纯场景，HUD 和面板都让开
+                SceneUI.DrawWorld({ input = false })
+                CollEditor.Draw()
+            elseif S.levelCards then
                 LevelCards.Draw()
             elseif S.farm then
                 FarmUI.Draw()
-                if S.friendOpen then FriendUI.Draw() end
+            elseif S.friendOpen then
+                FriendUI.Draw()
             elseif S.rank then
                 RankUI.Draw()
             else
@@ -646,6 +699,11 @@ function HandleMouseDown(eventType, eventData)
     if button ~= MOUSEB_LEFT then return end
     S.hoverIsMouse = true
     S.clickDX, S.clickDY = dx, dy
+    -- 碰撞编辑器打开时，鼠标全给它
+    if CollEditor.Active() then
+        CollEditor.Pointer("down", dx, dy, eventData["Button"]:GetInt())
+        return
+    end
     if Menu.OverlayPointer("down", dx, dy) then UI.PointerCancel() return end
     if KbLayout.IsOpen() then
         KbLayout.Pointer("down", dx, dy)
@@ -667,6 +725,10 @@ function HandleMouseMove(eventType, eventData)
     local dx, dy = UI.ToDesign(px, py)
     S.hover.x, S.hover.y = dx, dy
     S.hoverIsMouse = true
+    if CollEditor.Active() then
+        CollEditor.Pointer("move", dx, dy)
+        return
+    end
     if Menu.OverlayPointer("move", dx, dy) then return end
     if KbLayout.IsOpen() then
         KbLayout.Pointer("move", dx, dy)
@@ -682,10 +744,14 @@ end
 ---@param eventType string
 ---@param eventData MouseButtonUpEventData
 function HandleMouseUp(eventType, eventData)
-    if eventData["Button"]:GetInt() ~= MOUSEB_LEFT then return end
     local px = eventData["X"]:GetInt()
     local py = eventData["Y"]:GetInt()
     local dx, dy = UI.ToDesign(px, py)
+    if CollEditor.Active() then
+        CollEditor.Pointer("up", dx, dy)
+        return
+    end
+    if eventData["Button"]:GetInt() ~= MOUSEB_LEFT then return end
     if Menu.OverlayPointer("up", dx, dy) then return end
     if KbLayout.IsOpen() then
         KbLayout.Pointer("up", dx, dy)
@@ -804,6 +870,8 @@ function HandleKeyDown(eventType, eventData)
                 Combat.CastSkill(2)
             elseif key == KEY_L then
                 Combat.CastSkill(3)
+            elseif key == KEY_R then
+                Combat.TraceBurst(S.combat)
             elseif key == KEY_E then
 if S.farm and (S.farmTab or 1) == 1 then
                     FarmWalk.Interact()
@@ -815,19 +883,25 @@ if S.farm and (S.farmTab or 1) == 1 then
             end
         end
     elseif S.screen == "menu" and not S.panelMode then
-        -- 主界面场景：E 与身旁的物件互动，G 开关坐标网格
+        -- 主界面场景：E 与身旁的物件互动，G 开关坐标网格，B 开碰撞编辑器
         pcall(function()
             if not eventData["Repeat"]:GetBool() and key == KEY_E then
                 SceneUI.Interact()
             elseif not eventData["Repeat"]:GetBool() and key == KEY_G then
                 SceneUI.ToggleGrid()
+            elseif not eventData["Repeat"]:GetBool() and key == KEY_B then
+                CollEditor.Toggle()
+            elseif key == KEY_TAB and CollEditor.Active() then
+                CollEditor.NextMode()
             end
         end)
     end
 
     if key == KEY_ESCAPE then
         UI.PointerCancel()
-        if KbLayout.IsOpen() then
+        if CollEditor.Active() then
+            CollEditor.Toggle()
+        elseif KbLayout.IsOpen() then
             KbLayout.Close(true)
         elseif S.levelCards then
             LevelCards.Close()

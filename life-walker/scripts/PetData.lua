@@ -208,4 +208,25 @@ PetData.SlotPrices = { 200, 300, 450 }
 PetData.BaseCap = 20
 PetData.CapStep = 5
 
+-- ---------------------------------------------------------------- 宠物图（assets/art/pets/NN.png）
+-- 78 个形态按「属性分组 → List 顺序 → forms 顺序」连续编号，和桌面素材的 01..78 一一对应。
+do
+    local n = 0
+    for _, p in ipairs(PetData.List) do
+        p.imgBase = n
+        n = n + #p.forms
+    end
+    PetData.FormTotal = n
+end
+
+--- 某只宠物第 formIndex 个形态的图路径（Art.Draw 的基准是 assets/，所以带 art/ 前缀）
+function PetData.FormImage(pet, formIndex)
+    return string.format("art/pets/%02d.png", (pet.imgBase or 0) + (formIndex or 1))
+end
+
+--- 未解锁图鉴用的灰度图（dev/make_pet_gray.js 生成到 assets/art/pets_gray/）
+function PetData.FormImageGray(pet, formIndex)
+    return string.format("art/pets_gray/%02d.png", (pet.imgBase or 0) + (formIndex or 1))
+end
+
 return PetData

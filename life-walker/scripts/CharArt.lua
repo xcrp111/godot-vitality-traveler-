@@ -16,6 +16,12 @@ CharArt.CHAR_H = 144      -- 单元内人物高度（生成脚本里固定）
 CharArt.DRAW_H = 100
 CharArt.DRAW_W = 80
 
+-- 按职业的图集单元尺寸：枪客的素材长枪横向伸出很远，160 宽会把枪尖裁掉，
+-- 所以单独用 288×224（人物高度仍是 144，生成脚本 dev/make_spear_sheets.js）
+CharArt.CELL_OF = {
+    spearman = { w = 320, h = 224, baseY = 190 },
+}
+
 -- 行号（1 开始，和生成顺序一致）
 local ROWS = {
     swordsman = {
@@ -24,14 +30,16 @@ local ROWS = {
     },
     -- 注意：原图集第 5/6/8 行每帧画了「本体 + 残影」两个小人，动起来像多个人，
     -- 这里换成单人帧的行（7/10/11）；平A 尤其明显，所以 attack 也改到第 7 行
+    -- 枪客：换用 Spear_complete 素材包（dev/make_spear_sheets.js），单人帧、12 行标准映射
     spearman = {
-        idle = 1, walk = 2, hurt = 3, death = 4, attack = 7, victory = 12,
-        skill = { [1] = 10, [2] = 7, [3] = 11, [4] = 9, [5] = 10, [6] = 11 },
+        idle = 1, walk = 2, hurt = 3, death = 4, attack = 5, victory = 12,
+        skill = { [1] = 6, [2] = 7, [3] = 8, [4] = 9, [5] = 10, [6] = 11 },
     },
     -- 游侠同理：原第 8/10 行是双人残影，穿魂狙击/箭影连射换到单人帧（6/9）
+    -- 游侠：换用 Ranger 素材包（dev/make_ranger_sheets.js），单人帧、12 行标准映射
     ranger = {
         idle = 1, walk = 2, hurt = 3, death = 4, attack = 5, victory = 12,
-        skill = { [1] = 6, [2] = 7, [3] = 6, [4] = 9, [5] = 9, [6] = 11 },
+        skill = { [1] = 6, [2] = 7, [3] = 8, [4] = 9, [5] = 10, [6] = 11 },
     },
     -- 法师：换用迭代素材包（mage_assets_62_sheets），行号见 dev/make_mage_sheets.js
     mage = {
@@ -208,7 +216,11 @@ function CharArt.Draw(classId, row, frame, x, y, flip, alpha, scaleY)
     end
     -- 图集实际行数兜底：行号映射改错/用了旧图集时，越界行会采样到图外（人物凭空消失），
     -- 这里夹到实际行数内，并只报一次日志，方便发现映射没同步
-    local rows = math.floor(ih / CharArt.CELL_H)
+    local cellOf = CharArt.CELL_OF[classId]
+    local cw = cellOf and cellOf.w or CharArt.CELL_W
+    local ch = cellOf and cellOf.h or CharArt.CELL_H
+    local baseY = cellOf and cellOf.baseY or CharArt.BASE_Y
+    local rows = math.floor(ih / ch)
     if rows > 0 and (row < 1 or row > rows) then
         if not FAILED["rowwarn_" .. classId] then
             FAILED["rowwarn_" .. classId] = true
@@ -216,17 +228,18 @@ function CharArt.Draw(classId, row, frame, x, y, flip, alpha, scaleY)
         end
         row = math.max(1, math.min(rows, row))
     end
-    local cw, ch = CharArt.CELL_W, CharArt.CELL_H
-    local dw, dh = CharArt.DRAW_W, CharArt.DRAW_H
+    -- 屏幕尺寸：DRAW_H 是按 160×200 单元标定的，换了大单元要按比例放大，
+    -- 这样不同职业的人物在屏幕上是同一个高度
     local k = scaleY or 1
-    dh = dh * k                     -- 纵向缩放绕脚底，脚不能离地
+    local dh = CharArt.DRAW_H * (ch / CharArt.CELL_H) * k
+    local dw = dh * (cw / ch)
     local sx, sy = (frame - 1) * cw, (row - 1) * ch
     nvgSave(S.ctx)
     if flip then
-        nvgTranslate(S.ctx, x + dw / 2, y - dh)
+        nvgTranslate(S.ctx, x + dw / 2, y - dh * (baseY / ch))
         nvgScale(S.ctx, -dw / cw, dh / ch)
     else
-        nvgTranslate(S.ctx, x - dw / 2, y - dh)
+        nvgTranslate(S.ctx, x - dw / 2, y - dh * (baseY / ch))
         nvgScale(S.ctx, dw / cw, dh / ch)
     end
     local paint = nvgImagePattern(S.ctx, -sx, -sy, iw, ih, 0, img, alpha or 1)

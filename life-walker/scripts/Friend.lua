@@ -85,7 +85,9 @@ function Friend.Ensure(data)
     return fr
 end
 
-local function TodayKey()
+local function TodayKey(data)
+    -- 必须用游戏内日期（Farm.Day 含「下一天」偏移），否则测试时点快速下一天不会重置次数
+    if data then return Farm.Day(data) end
     return os.date("%Y-%m-%d")
 end
 
@@ -93,7 +95,7 @@ end
 function Friend.RollDay(data)
     local fr = Friend.Ensure(data)
     if not fr then return nil end
-    local key = TodayKey()
+    local key = TodayKey(data)
     if fr.day.key ~= key then
         fr.day = { key = key, water = 0, steal = 0, gift = 0 }
         for _, f in ipairs(fr.list) do f.dayGain = 0 end
@@ -238,6 +240,14 @@ function Friend.Remove(data, id)
     return false
 end
 
+--- 真人好友的本地叠加状态：云端数据我们改不了，但"我浇过/偷过"必须记在本地
+local function EnsureLocal(friend)
+    if type(friend.localState) ~= "table" then friend.localState = {} end
+    if type(friend.localState.water) ~= "table" then friend.localState.water = {} end
+    if type(friend.localState.steal) ~= "table" then friend.localState.steal = {} end
+    return friend.localState
+end
+
 local function CropOf(plot)
     return plot and plot.crop and Farm.CropByID(plot.crop) or nil
 end
@@ -263,6 +273,17 @@ function Friend.PlotInfo(friend, index)
     local protectLeft = mature and math.max(0, (matureAt + Friend.PROTECT) - now) or 0
     local stageEnd = (stage == 1 and c1) or (stage == 2 and c2) or total
     local waterCd = math.max(0, Friend.WATER_CD - (now - (plot.waterAt or 0)))
+    local stolen = plot.stolen == true
+    -- 真人好友：云端地块我们改不了，用本地记录保证冷却和"已偷"生效
+    if friend.real then
+        local loc = EnsureLocal(friend)
+        local lw = loc.water[index]
+        if lw then
+            local cd = math.max(0, Friend.WATER_CD - (now - lw))
+            if cd > waterCd then waterCd = cd end
+        end
+        if loc.steal[index] then stolen = true end
+    end
     return {
         status = mature and "mature" or "growing",
         crop = crop,
@@ -273,8 +294,9 @@ function Friend.PlotInfo(friend, index)
         waterCd = waterCd,
         waterReady = (not mature) and waterCd <= 0,
         protectLeft = protectLeft,
-        stolen = plot.stolen == true,
-        canSteal = mature and protectLeft <= 0 and not plot.stolen,
+        stolen = stolen,
+        localWatered = friend.real and (EnsureLocal(friend).water[index] or 0) > 0 or false,
+        canSteal = mature and protectLeft <= 0 and not stolen,
     }
 end
 
@@ -304,6 +326,17 @@ function Friend.Water(data, friendId, index)
     end
     local reduce = math.min(Farm.WATER_SEC, info.stageRemain or 0)
     if reduce <= 0 then return false, "当前阶段已经结束" end
+    if friend.real then
+        local CloudFarm = require "CloudFarm"
+        CloudFarm.PushAction(data, friend.uid, "water", index)
+        EnsureLocal(friend).water[index] = os.time()
+        fr.day.water = (fr.day.water or 0) + 1
+        local gained = Friend.Gain(data, friend, 1)
+        SaveNow()
+        Friend.PublishMine(data)
+        return true, string.format("帮 %s 浇水（友好度 +%d，对方下次上线生效）",
+            friend.name, gained)
+    end
     local plot = friend.farm.plots[index]
     plot.waterBonus = (plot.waterBonus or 0) + reduce
     plot.waterAt = os.time()
@@ -364,6 +397,19 @@ function Friend.Steal(data, friendId, index)
     if f and (f.fruits[info.crop.id] or 0) + 1 > Farm.FRUIT_CAP then
         return false, "你的果实仓库满了，先去用掉一些"
     end
+    if friend.real then
+        local CloudFarm = require "CloudFarm"
+        CloudFarm.PushAction(data, friend.uid, "steal", index)
+        EnsureLocal(friend).steal[index] = os.time()
+        local fr2 = Farm.Roll(data)
+        if fr2 then Farm.AddFruit(data, info.crop.id, 1) end
+        fr.day.steal = (fr.day.steal or 0) + 1
+        local gained2 = Friend.Gain(data, friend, 1)
+        SaveNow()
+        Friend.PublishMine(data)
+        return true, string.format("偷到 %s 的 %s ×1（友好度 +%d，对方下次上线生效）",
+            friend.name, info.crop.fruitName, gained2)
+    end
     friend.farm.plots[index].stolen = true
     friend.farm.plots[index].stolenAt = os.time()
     if f then Farm.AddFruit(data, info.crop.id, 1) end
@@ -391,9 +437,24 @@ function Friend.Gift(data, friendId)
     if f.seeds[cropId] <= 0 then f.seeds[cropId] = nil end
     fr.day.gift = (fr.day.gift or 0) + 1
     local gained = Friend.Gain(data, friend, 3)
+    if friend.real then
+        local CloudFarm = require "CloudFarm"
+        CloudFarm.PushAction(data, friend.uid, "gift", 0, { c = cropId })
+        SaveNow()
+        Friend.PublishMine(data)
+        return true, string.format("送给 %s 一颗%s种子（友好度 +%d，对方下次上线收到）",
+            friend.name, Farm.CropByID(cropId).name, gained)
+    end
+    -- NPC：当场回礼，送回来一颗种子，进你的种子仓库
+    local pool = Farm.UnlockedCrops(data)
+    if #pool == 0 then pool = { Farm.Crops[1] } end
+    local back = pool[math.random(1, #pool)]
+    f.seeds[back.id] = (f.seeds[back.id] or 0) + 1
     SaveNow()
-    return true, string.format("送给 %s 一颗%s种子（友好度 +%d）",
-        friend.name, Farm.CropByID(cropId).name, gained)
+    Friend.Notify(data, string.format("%s 收下了你的种子，回赠你 1 颗%s种子",
+        friend.name, back.name))
+    return true, string.format("送给 %s 一颗%s种子，ta 回赠了你一颗%s（友好度 +%d）",
+        friend.name, Farm.CropByID(cropId).name, back.name, gained)
 end
 
 -- ---------------------------------------------------------------- 通知
@@ -426,12 +487,14 @@ end
 function Friend.Tick(data)
     local fr = Friend.Ensure(data)
     if not fr then return end
-    local now = os.time()
+    -- 用游戏内时钟（Farm.Now，含「下一天」的偏移），否则点快速下一天好友不会动
+    local now = Farm.Now(data)
     local last = tonumber(fr.lastTick) or 0
     fr.lastTick = now
     if last <= 0 or #fr.list == 0 then return end
+    if last > now then last = now end      -- 存档里可能是旧的真实时间，别算成负数
     local elapsed = math.max(0, now - last)
-    local rounds = math.min(3, math.floor(elapsed / (3 * 3600)))   -- 每 3 小时最多来一次，最多补 3 次
+    local rounds = math.min(6, math.floor(elapsed / (1 * 3600)))   -- 每 1 小时一次，最多补 6 次
     if rounds <= 0 then return end
 
     local f = Farm.Roll(data)
@@ -440,7 +503,7 @@ function Friend.Tick(data)
 
     for _ = 1, rounds do
         local friend = fr.list[math.random(1, #fr.list)]
-        local action = math.random(1, 3)
+        local action = math.random(1, 4)
         if action == 1 then
             -- 好友帮我浇水：找一块生长中的地
             local candidates = {}
@@ -479,11 +542,136 @@ function Friend.Tick(data)
                 Friend.Notify(data, string.format("%s 偷偷摘走了你 1 个%s！",
                     friend.name, info.crop.fruitName))
             end
+        elseif action == 4 then
+            -- 好友送种子：直接进你的种子仓库
+            local pool = Farm.UnlockedCrops(data)
+            if #pool == 0 then pool = { Farm.Crops[1] } end
+            local crop = pool[math.random(1, #pool)]
+            f.seeds[crop.id] = (f.seeds[crop.id] or 0) + 1
+            Friend.Notify(data, string.format("%s 送了你 1 颗%s种子", friend.name, crop.name))
         else
             Friend.Notify(data, string.format("%s 来你的农场逛了一圈", friend.name))
         end
     end
     SaveNow()
+end
+
+-- ---------------------------------------------------------------- 云端好友
+--- 把我自己的农场推到云端公告板（好友能看到的就是这份）
+function Friend.PublishMine(data)
+    local okPub = pcall(function()
+        local CloudFarm = require "CloudFarm"
+        if not CloudFarm.Available() then return end
+        local uid = nil
+        if GetUserId then
+            local okUid, v = pcall(GetUserId)
+            if okUid then uid = v end
+        end
+        if not uid and clientCloud then uid = clientCloud.userId end
+        CloudFarm.Publish(CloudFarm.BuildDoc(data, uid, (data and data.playerName) or "", os.time()))
+    end)
+    return okPub
+end
+
+--- 添加真人好友（按 user_id）
+---@return boolean, string, table|nil
+function Friend.AddReal(data, uid, name)
+    local fr = Friend.RollDay(data)
+    if not fr then return false, "好友数据不可用" end
+    local sUid = tostring(uid or ""):gsub("%s", "")
+    if sUid == "" or not tonumber(sUid) then return false, "对方 user_id 必须是数字" end
+    local myUid = nil
+    if GetUserId then
+        local okUid, v = pcall(GetUserId)
+        if okUid then myUid = v end
+    end
+    if myUid and tostring(myUid) == sUid then return false, "这是你自己的 user_id" end
+    if #fr.list >= Friend.MAX_FRIENDS then
+        return false, string.format("好友已满（%d 人）", Friend.MAX_FRIENDS)
+    end
+    for _, f in ipairs(fr.list) do
+        if f.real and tostring(f.uid) == sUid then return false, "已经是好友了" end
+    end
+    fr.seq = (fr.seq or 0) + 1
+    local f = {
+        id = fr.seq,
+        name = name or ("玩家 " .. sUid:sub(-4)),
+        uid = sUid,
+        real = true,
+        friendship = 0,
+        dayGain = 0,
+        addedAt = os.time(),
+        lastVisit = 0,
+        farm = nil,          -- 需要从云端拉取
+    }
+    fr.list[#fr.list + 1] = f
+    SaveNow()
+    return true, "已添加好友：" .. f.name, f
+end
+
+--- 拉取某个好友的云端农场（塞进 friend.farm，界面就能直接渲染）
+function Friend.RefreshReal(data, friend, cb)
+    if not friend or not friend.real then
+        if cb then cb(false, "不是云端好友") end
+        return
+    end
+    local CloudFarm = require "CloudFarm"
+    CloudFarm.FetchUser(friend.uid, function(doc, err)
+        if doc then
+            local farm = CloudFarm.DocToFarm(doc)
+            friend.farm = farm
+            friend.cloudDoc = doc
+            friend.loadedAt = os.time()
+            friend.name = tostring(doc.n or friend.name)
+            if cb then cb(true) end
+        else
+            friend.loadErr = tostring(err)
+            if cb then cb(false, err) end
+        end
+    end)
+end
+
+-- ---------------------------------------------------------------- NPC 农场轮转
+-- 让模拟好友的农场像有人在种：成熟的被收走换一茬，空着的偶尔补种。
+-- 这样隔一段时间再去看，他们的农场不是一成不变的。
+local ROTATE_INTERVAL = 20 * 60    -- 20 分钟最多轮转一次
+
+local function RotateNpcFarm(data, f, now)
+    if f.real or type(f.farm) ~= "table" then return false end
+    if (now - (f.rotatedAt or 0)) < ROTATE_INTERVAL then return false end
+    f.rotatedAt = now
+    local farm = f.farm
+    local land = math.min(9, farm.landCount or 4)
+    local pool = Farm.UnlockedCrops(data)
+    if #pool == 0 then pool = { Farm.Crops[1] } end
+    local changed = false
+    for i = 1, land do
+        local info = Friend.PlotInfo(f, i)
+        if info.status == "mature" then
+            -- 收获并换一茬新种（看起来像刚种下）
+            local crop = pool[math.random(1, #pool)]
+            farm.plots[i] = NewPlot(crop.id, now - math.random(0, 900))
+            changed = true
+        elseif info.status == "empty" and math.random() < 0.4 then
+            local crop = pool[math.random(1, #pool)]
+            farm.plots[i] = NewPlot(crop.id, now - math.random(0, math.floor(crop.total * 3600)))
+            changed = true
+        end
+    end
+    return changed
+end
+
+--- 让所有 NPC 好友的农场按时间自然轮转（界面打开时调用一次即可）
+function Friend.RotateAll(data)
+    local fr = Friend.Ensure(data)
+    if not fr then return end
+    local now = Farm.Now(data)
+    local changed = false
+    for _, f in ipairs(fr.list) do
+        if RotateNpcFarm(data, f, now) then changed = true end
+    end
+    if changed then SaveNow() end
+    return changed
 end
 
 return Friend

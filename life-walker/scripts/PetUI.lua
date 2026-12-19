@@ -8,6 +8,7 @@ local S = require "State"
 local Economy = require "Economy"
 local PetData = require "PetData"
 local Pet = require "Pet"
+local Art = require "Art"
 
 local PetUI = {}
 
@@ -201,12 +202,13 @@ local function DrawStorage(data)
             local x = 76 + col * 292
             local y = 176 + row * 96
             UI.Panel(x, y, 276, 84, 10, { 88, 72, 126, 255 }, TierColor(pet.tier), 2)
-            UI.Text(x + 12, y + 8, 15, PetData.Name(pet), TierColor(pet.tier))
+            Art.Draw(PetData.FormImage(pet, 1), x + 4, y + 6, 72, 72, 1)
+            UI.Text(x + 82, y + 8, 15, PetData.Name(pet), TierColor(pet.tier))
             UI.Text(x + 264, y + 10, 11, PetData.TierInfo(pet.tier).name,
                 S.col.dim, NVG_ALIGN_RIGHT + NVG_ALIGN_TOP)
-            UI.Text(x + 12, y + 30, 11, PetData.AttrInfo(pet.attr).name .. "属性",
+            UI.Text(x + 82, y + 30, 11, PetData.AttrInfo(pet.attr).name .. "属性",
                 AttrColor(pet.attr))
-            UI.TextBox(x + 12, y + 48, 250, 10, PetData.ChainText(pet), S.col.dim)
+            UI.TextBox(x + 82, y + 48, 180, 10, PetData.ChainText(pet), S.col.dim)
         end
     else
         if #p.eggs == 0 then
@@ -234,8 +236,9 @@ local function DrawStorage(data)
                 or (ready and { 40, 108, 68, 255 } or { 88, 72, 126, 255 })
             UI.Panel(LIST.x, y, LIST.w, 38, 8, fill,
                 ready and S.col.green or (waiting and S.col.line or S.col.cyan), 1)
-            UI.Text(LIST.x + 16, y + 10, 14, PetData.Name(pet), TierColor(pet.tier))
-            UI.Text(LIST.x + 224, y + 12, 11, PetData.TierInfo(pet.tier).name .. " · " ..
+            Art.Draw(PetData.FormImage(pet, 1), LIST.x + 6, y + 3, 32, 32, 1)
+            UI.Text(LIST.x + 44, y + 10, 14, PetData.Name(pet), TierColor(pet.tier))
+            UI.Text(LIST.x + 176, y + 12, 11, PetData.TierInfo(pet.tier).name .. " · " ..
                 PetData.AttrInfo(pet.attr).name, S.col.dim)
             local stateText
             if waiting then
@@ -374,15 +377,19 @@ local function DrawCodex(data)
             UI.Panel(x, yy, 436, 64, 10, seen and { 88, 72, 126, 255 } or { 52, 48, 70, 255 },
                 seen and TierColor(pet.tier) or S.col.line, seen and 2 or 1)
             if seen then
-                UI.Text(x + 14, yy + 8, 16, PetData.Name(pet), TierColor(pet.tier))
+                -- 左侧 56px 缩略图（未解锁不画图，保持神秘）
+                Art.Draw(PetData.FormImage(pet, 1), x + 6, yy + 4, 56, 56, 1)
+                UI.Text(x + 72, yy + 8, 16, PetData.Name(pet), TierColor(pet.tier))
                 UI.Text(x + 422, yy + 10, 11, PetData.TierInfo(pet.tier).name, S.col.dim,
                     NVG_ALIGN_RIGHT + NVG_ALIGN_TOP)
-                UI.TextBox(x + 14, yy + 34, 400, 11, PetData.ChainText(pet), S.col.dim)
+                UI.TextBox(x + 72, yy + 34, 342, 11, PetData.ChainText(pet), S.col.dim)
             else
-                UI.Text(x + 14, yy + 8, 16, "？？？", S.col.line)
+                -- 未解锁：显示灰度图，名字保持神秘
+                Art.Draw(PetData.FormImageGray(pet, 1), x + 6, yy + 4, 56, 56, 1)
+                UI.Text(x + 72, yy + 8, 16, "？？？", S.col.line)
                 UI.Text(x + 422, yy + 10, 11, PetData.TierInfo(pet.tier).name, S.col.dim,
                     NVG_ALIGN_RIGHT + NVG_ALIGN_TOP)
-                UI.TextBox(x + 14, yy + 34, 400, 11, "进化路线：" .. PetData.ChainText(pet), S.col.dim)
+                UI.TextBox(x + 72, yy + 34, 342, 11, "进化路线：" .. PetData.ChainText(pet), S.col.dim)
             end
         end
     end
@@ -440,9 +447,11 @@ local function DrawHome(data)
                 S.col.dim, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
         elseif plot.petId then
             local pet = PetData.Get(plot.petId)
-            UI.Text(x + w / 2, y + 46, 18, PetData.Name(pet), TierColor(pet.tier),
+            -- 站在地块中间的大图（96px），下面一行名字 + 两个按钮
+            Art.Draw(PetData.FormImage(pet, 1), x + w / 2 - 48, y + 30, 96, 96, 1)
+            UI.Text(x + w / 2, y + 126, 15, PetData.Name(pet), TierColor(pet.tier),
                 NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
-            UI.Text(x + w / 2, y + 74, 11, PetData.ChainText(pet), S.col.dim,
+            UI.Text(x + w / 2, y + 146, 11, PetData.ChainText(pet), S.col.dim,
                 NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
             UI.Button("pet_feed_" .. def.id, x + 14, y + h - 76, 120, 30, "互动 +3",
                 function()

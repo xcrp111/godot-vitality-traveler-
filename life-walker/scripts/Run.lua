@@ -6,6 +6,7 @@ local Guild = require "Guild"
 local Farm = require "Farm"
 local UI = require "UI"
 local S = require "State"
+local Opportunity = require "Opportunity"
 local Sfx = require "Sfx"
 
 -- 释放摇杆输入（原来是 VirtualControls.Clear 负责，现在摇杆是自绘的）
@@ -157,6 +158,12 @@ function Run.NewPlayer(classLevel)
         buffs = {},
         intent = 0,
         intentTimer = 0,
+        -- 路线B·残刃流转：锋痕（edge）积攒 → 施法转化为残刃（blade）
+        route = Save.Route(d),
+        edge = 0,
+        edgeTimer = 0,
+        blade = 0,
+        bladeTimer = 0,
         attackTimer = 0,
         attackQueued = false,
         cooldowns = {},
@@ -276,7 +283,7 @@ local function ApplyFarmBuffs(run, p)
     end
 end
 
-function Run.Start(level, bypassGate)
+function Run.Start(level, bypassGate, card)
     -- 关卡门槛：步数解锁 + 上一关已通关（测试模式传 bypassGate=true 跳过）
     level = math.max(1, math.min(20, math.floor(level or 1)))
     if not bypassGate then
@@ -308,6 +315,36 @@ function Run.Start(level, bypassGate)
         items = {},
     }
     ResetMapPos(run)
+    -- 跨层回响（方案 A）：上一层选的卡把 eliteBonus 留给本层——真改一间普通战房成精英房。
+    -- silverMul / stepPenalty 暂时只存进 run.inherit 并在界面上显示，不动平衡表。
+    local inherit = S.pendingCardNext
+    if inherit then
+        run.inherit = inherit
+    end
+    -- 下一层精英房 = 卡的回响 eliteBonus + 机遇给的 nextElite（两路都在这叠）
+    local extraElite = S.pendingExtraElite or 0
+    S.pendingExtraElite = nil
+    local eliteBonus = ((inherit and inherit.eliteBonus) or 0) + extraElite
+    run.inheritElite = eliteBonus > 0 and eliteBonus or nil
+    if eliteBonus > 0 then
+        local need = eliteBonus
+        for r = run.rows, 1, -1 do
+            for c = run.cols, 1, -1 do
+                if need > 0 and run.map[r][c] == "standard" then
+                    run.map[r][c] = "elite"
+                    need = need - 1
+                end
+            end
+        end
+    end
+    -- 本层选的卡，留到下一层开局时用（不分叉、不换地图来源）
+    run.card = card
+    -- 本层机遇偏向（层卡档位 → 池子权重）。
+    -- 2026-12-17：以前没清 S.pendingBias，下一层开始（card=nil）时会把上一层的偏向带下去，
+    -- 这里改成「只有传了 card 才取」并立即清掉。
+    run.bias = card and S.pendingBias or nil
+    S.pendingBias = nil
+    S.pendingCardNext = card and card.next or nil
     -- 公会局内特权：初始资金 / 保险 / 预警 / 重随券 / 钥匙
     Guild.StartRun(run, S.data)
     -- 农场果实（本关生效）
@@ -581,7 +618,7 @@ function Run.EnterRoom(roomType)
         S.screen = "event"
     else
         local Combat = require "Combat"
-        S.combat = Combat.Start(run, roomType, run.step)
+        S.combat = Combat.Start(run, roomType, run.step + (run.stepBias or 0))
         S.screen = "combat"
     end
 end
@@ -589,12 +626,24 @@ end
 -- 用层卡（ActMap）生成的地图开局：先按正常流程建 run，再替换地图与出生点
 ---@param level integer
 ---@param layer table ActMap.GenerateLayer 的产物
-function Run.StartWithLayer(level, layer)
-    Run.Start(level)
+function Run.StartWithLayer(level, layer, card)
+    Run.Start(level, nil, card)
     local run = S.run
     if not run or not layer then return end
     run.map = layer.grid
     run.rows, run.cols = layer.rows, layer.cols
+    -- 跨层回响的精英房加成要作用到新地图上（Run.Start 里改的是原地图，已被这里替换）
+    if (run.inheritElite or 0) > 0 then
+        local need = run.inheritElite
+        for r = run.rows, 1, -1 do
+            for c = run.cols, 1, -1 do
+                if need > 0 and run.map[r][c] == "standard" then
+                    run.map[r][c] = "elite"
+                    need = need - 1
+                end
+            end
+        end
+    end
     run.layerEdges = layer.edges
     run.specials = layer.specials
     run.layerCard = layer.card
@@ -800,7 +849,9 @@ function Run.RollClassBuff(p, rarity)
 
     local avail = {}
     for _, b in ipairs(pool) do
-        if not p.classBuffs[b.id] and Run.ClassBuffUsable(b) then avail[#avail + 1] = b end
+        if not p.classBuffs[b.id] and Run.ClassBuffUsable(b) and Config.BuffInRoute(b, p.route) then
+            avail[#avail + 1] = b
+        end
     end
     if #avail == 0 and rarity == "color" then
         -- 彩色拿完了就退回到金色，避免重复获取
@@ -808,7 +859,9 @@ function Run.RollClassBuff(p, rarity)
         pool = group[rarity] or {}
         avail = {}
         for _, b in ipairs(pool) do
-            if not p.classBuffs[b.id] and Run.ClassBuffUsable(b) then avail[#avail + 1] = b end
+            if not p.classBuffs[b.id] and Run.ClassBuffUsable(b) and Config.BuffInRoute(b, p.route) then
+                avail[#avail + 1] = b
+            end
         end
     end
     if #avail == 0 then return nil end
@@ -1265,102 +1318,19 @@ end
 function Run.OpenEvent()
     ReleaseInput()
     local run = S.run
-    local p = run.player
-    local id = PickEventDef()
-    local ev
-
-    if id == 1 then
-        local bet = math.floor(run.silver * 0.3)
-        ev = {
-            title = "流浪商人的骰子赌局",
-            text = "商人晃了晃骰盅：「押上你三成血尘，掷出 4 点以上，我双倍还你。」",
-            options = {},
+    if not run then return end
+    local ctx = Run.OppCtx(run, run.player)
+    local offer = Opportunity.Offer(ctx, "encounter")
+    if not offer then
+        run.event = {
+            title = "空房间",
+            text = "什么也没有，只有风吹进来的声音。",
+            options = { { label = "退出来", enabled = true, action = function() return "你退了出来。" end } },
         }
-        ev.options[1] = {
-            label = "押注 " .. bet .. " 血尘",
-            enabled = bet >= 5,
-            action = function()
-                local roll = math.random(1, 6)
-                if roll >= 4 then
-                    run.silver = run.silver + bet
-                    return string.format("掷出 %d 点，赢得 %d 血尘。", roll, bet)
-                else
-                    run.silver = run.silver - bet
-                    return string.format("掷出 %d 点，输掉 %d 血尘。", roll, bet)
-                end
-            end,
-        }
-        ev.options[2] = {
-            label = "花 10 血尘买一张随机 Buff",
-            enabled = run.silver >= 10,
-            action = function()
-                run.silver = run.silver - 10
-                local bf = Run.RollAnyBuff(p)
-                if not StageEventBuff(run, p, bf) then
-                    return EventBuffFullText(p, bf)
-                end
-                return "商人塞给你一张「" .. bf.name .. "」：" .. bf.desc
-            end,
-        }
-    elseif id == 2 then
-        ev = {
-            title = "遗忘的藏宝洞",
-            text = "洞里摆着三张背面朝上的卡牌，最里面还压着一小袋血尘。",
-            options = {},
-        }
-        for i = 1, 3 do
-            ev.options[i] = {
-                label = "翻开第 " .. i .. " 张卡",
-                enabled = true,
-                action = function()
-                    local rarity = ({ "white", "blue", "purple" })[math.random(1, 3)]
-                    local bf = Run.RollAnyBuff(p, rarity)
-                    if not StageEventBuff(run, p, bf) then
-                        return EventBuffFullText(p, bf)
-                    end
-                    return "卡牌化作「" .. bf.name .. "」：" .. bf.desc
-                end,
-            }
-        end
-        ev.options[4] = {
-            label = "不翻牌，拿走 30 血尘",
-            enabled = true,
-            action = function()
-                run.silver = run.silver + 30
-                return "你拿走钱袋，获得 30 血尘。"
-            end,
-        }
-    else
-        local cost = math.floor(p.maxHp * 0.3)
-        ev = {
-            title = "篝火旁的陌生人",
-            text = "陌生人往火里添了根柴：「用一点血，换一点运气，公平交易。」",
-            options = {},
-        }
-        ev.options[1] = {
-            label = "献出 " .. cost .. " 生命，换 1 个金色 Buff",
-            enabled = p.hp > cost,
-            action = function()
-                p.hp = math.max(1, p.hp - cost)
-                local bf = Run.RollAnyBuff(p, "gold")
-                if not StageEventBuff(run, p, bf) then
-                    return EventBuffFullText(p, bf)
-                end
-                return "火光一闪，你获得「" .. bf.name .. "」：" .. bf.desc
-            end,
-        }
-        ev.options[2] = {
-            label = "只烤火，恢复 50% 生命",
-            enabled = true,
-            action = function()
-                local amount = Run.Heal(p, 0.5)
-                return string.format("你恢复 %d 点生命。", math.floor(amount))
-            end,
-        }
+        run.event.result = nil
+        return
     end
-
-    ev.result = nil
-    run.event = ev
+    run.event = Run.OppEvent(offer, ctx, "encounter")
 end
 
 function Run.ChooseEvent(index)
@@ -1378,8 +1348,13 @@ function Run.ChooseEvent(index)
         p.hp = math.max(0, math.min(p.maxHp, ev.ctx.state.hp or p.hp))
         p.shield = math.max(0, math.min(p.maxShield or p.shield or 0, ev.ctx.state.shield or p.shield or 0))
         run.silver = math.max(0, ev.ctx.state.silver or run.silver)
-        if effects and (effects.stepRisk or 0) > 0 then
-            run.step = run.step + math.floor(effects.stepRisk)
+        if effects then
+            if (effects.stepRisk or 0) > 0 then
+                run.stepBias = (run.stepBias or 0) + effects.stepRisk
+            end
+            if (effects.nextElite or 0) > 0 then
+                S.pendingExtraElite = (S.pendingExtraElite or 0) + effects.nextElite
+            end
         end
         ev.result = table.concat(lines, "\n")
         if not ok then ev.result = ev.result .. "\n（没有产生效果）" end

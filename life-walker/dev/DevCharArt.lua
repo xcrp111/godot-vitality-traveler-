@@ -50,12 +50,19 @@ function Start()
         local img = UI.ImageHandle("image/char/" .. cls .. ".png")
         local w, h = 0, 0
         if img then w, h = nvgImageSize(S.ctx, img) end
-        check("图集可加载 " .. cls, w == 1280 and h > 0, w .. "x" .. h)
+        local cellOf = CharArt.CELL_OF[cls]
+        local expectW = (cellOf and cellOf.w or CharArt.CELL_W) * CharArt.FRAMES
+        check("图集可加载 " .. cls, w == expectW and h > 0, w .. "x" .. h .. " 期望宽 " .. expectW)
     end
 
     -- 行映射
     check("剑客 普攻行", CharArt.RowOf("swordsman", "attack") == 5)
     check("剑客 技能3 行", CharArt.RowOf("swordsman", "skill", 3) == 8)
+    check("枪客 普攻行(新素材)", CharArt.RowOf("spearman", "attack") == 5)
+    check("枪客 技能1 行", CharArt.RowOf("spearman", "skill", 1) == 6)
+    check("枪客 技能6 行", CharArt.RowOf("spearman", "skill", 6) == 11)
+    check("游侠 普攻行(新素材)", CharArt.RowOf("ranger", "attack") == 5)
+    check("游侠 技能3 行", CharArt.RowOf("ranger", "skill", 3) == 8)
     check("法师 技能1 行", CharArt.RowOf("mage", "skill", 1) == 9)
     check("法师 技能9 行", CharArt.RowOf("mage", "skill", 9) == 17)
     check("法师 闪避行", CharArt.RowOf("mage", "dodge") == 8)

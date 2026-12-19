@@ -73,13 +73,13 @@ end
 Config.Monsters = {
     {
         id = "germ", name = "游移病菌", kind = "minion", behavior = "chase",
-        radius = 14, speed = 128, color = { 168, 120, 210 },
+        radius = 14, speed = 128, color = { 168, 120, 210 }, sprite = "art/mon/germ",
         desc = "高速游荡，碰到就咬一口",
         codex = "高速追击玩家，贴身时造成接触伤害。血量与攻击最低，适合用来叠剑意和攒血尘。",
     },
     {
         id = "spore", name = "病毒孢子囊", kind = "minion", behavior = "shooter",
-        radius = 17, speed = 34, color = { 120, 210, 160 },
+        radius = 17, speed = 34, color = { 120, 210, 160 }, sprite = "art/mon/spore",
         desc = "原地喷孢子，别站着不动",
         codex = "保持约 190~320 的距离，每 2.2 秒向玩家发射孢子弹。子弹会被墙体挡住，可以借墙卡视线。",
     },
@@ -150,6 +150,22 @@ Config.Health = {
 --
 -- 模板约束（Config.CheckMap 会校验）：起点 (rows,1)、Boss (1,cols)、
 -- 起点右边第一间是战斗房、商店房 / 事件房至少各 1 个。
+-- 战斗房间的障碍物贴图（像素素材，透明底；按碰撞矩形宽度缩放、底边对齐）
+-- tall = 会向上伸出很多的树类，只放在比较高的碰撞块上，避免小石头突然长成大树
+Config.PropDefs = {
+    { id = "rock",      path = "image/map/props/rock.png",      iw = 80,  ih = 72 },
+    { id = "stump",     path = "image/map/props/stump.png",     iw = 88,  ih = 72 },
+    { id = "moss_l",    path = "image/map/props/moss_l.png",    iw = 112, ih = 88 },
+    { id = "split",     path = "image/map/props/split.png",     iw = 72,  ih = 88 },
+    { id = "log",       path = "image/map/props/log.png",       iw = 112, ih = 56 },
+    { id = "log_long",  path = "image/map/props/log_long.png",  iw = 128, ih = 56 },
+    { id = "bramble",   path = "image/map/props/bramble.png",   iw = 128, ih = 64 },
+    { id = "ruin",      path = "image/map/props/ruin.png",      iw = 112, ih = 72 },
+    { id = "bush",      path = "image/map/props/bush.png",      iw = 64,  ih = 56 },
+    { id = "pine_short", path = "image/map/props/pine_short.png", iw = 96, ih = 128, tall = true },
+    { id = "dead",      path = "image/map/props/dead.png",      iw = 112, ih = 128, tall = true },
+}
+
 Config.MapTemplates = {
     { id = "classic", name = "标准路线", grid = {
         { "standard", "mixed", "elite", "boss" },
@@ -257,7 +273,7 @@ Config.RoomCost = { light = 0.6, standard = 1.0, mixed = 1.4, elite = 2.2, doubl
 -- 战斗房的组成只做小幅调整：只降级 / 只升到混战，不会凭空造精英房
 function Config.MapTargetCost(level)
     level = math.max(1, math.min(60, math.floor(level or 1)))
-    return 1.15 + 0.03 * level
+    return 1.15 + 0.03 * math.min(level, 30)
 end
 
 local COMBAT_SET = { light = true, standard = true, mixed = true, elite = true, double = true }
@@ -651,6 +667,14 @@ Config.ClassBuffs = {
               mod = {}, flag = { parryDur = 0.15, parryHeal = 0.05 } },
             { id = "sw_w_blink", name = "疾影步", desc = "瞬影连斩冲刺距离 +15%，每段伤害 +7%。",
               mod = {}, flag = { blinkDist = 0.15, blinkPct = 0.07 } },
+            -- ===== 路线A 补充 =====
+            { id = "sw_ra_wind", name = "剑痕引风", desc = "把任一敌人的挫裂叠到 4 层时，获得移速 +12%、攻击前摇 -15%，持续 2.5 秒；内置 4 秒冷却（重复触发只刷新时长）。",
+              mod = {}, flag = { crackRush = 1 } },
+            -- ===== 路线B·残刃流转（只在残刃流转路线出现）=====
+            { id = "sw_rb_edgekeep", name = "锋刃留存", desc = "敌人身上的剑痕衰减速度 -20%（持续 4 秒 → 5 秒）；残刃持续时间 +1 秒。",
+              mod = {}, flag = { edgeKeep = 1, bladeDur = 1 } },
+            { id = "sw_rb_basic", name = "残刃轻击", desc = "持有残刃时普攻伤害 +10%；每层残刃使技能冷却 -3%。",
+              mod = {}, flag = { bladeBasicPct = 0.10, bladeCdPer = 0.03 } },
         },
         blue = {
             { id = "sw_b_break", name = "断势重击", desc = "三段斩伤害 +13%；第三段改为 1.4 倍剑气波，可清除路径上的弹幕并施加 1 层挫裂。",
@@ -679,6 +703,16 @@ Config.ClassBuffs = {
               mod = {}, flag = { parryLifesteal = 0.12, parrySpinCd = 1.5 } },
             { id = "sw_b_double", name = "双冲贯体", desc = "瞬影连斩每段伤害 +14%，命中使目标挫裂持续 +0.5 秒。",
               mod = {}, flag = { blinkPct = 0.14, blinkCrackExtend = 0.5 } },
+            -- ===== 路线A 补充 =====
+            { id = "sw_ra_slow", name = "慢蚀锋骨", desc = "挫裂不再被时间清空，计时结束时保底保留 1 层；挫裂衰减速度减半。代价：挫裂叠加上限 -1。",
+              mod = {}, flag = { crackSlow = 1, crackCapDown = 1 } },
+            -- ===== 路线B·残刃流转 =====
+            { id = "sw_rb_convert", name = "转刃高效", desc = "「爆痕」消耗剑痕转化残刃的比例提升至 1:0.8；转化时额外获得 1 层剑意。",
+              mod = {}, flag = { convertRate = 0.2, convertIntent = 1 } },
+            { id = "sw_rb_refund", name = "余刃回环", desc = "消耗残刃的技能命中后，25% 概率返还 1 层残刃；内置 2 秒冷却。",
+              mod = {}, flag = { bladeRefund = 0.25 } },
+            { id = "sw_rb_echo", name = "残刃回响", desc = "持有残刃时攻击命中 35% 概率锁住残刃计时（不随计时清除）；残刃存续期间普攻伤害 +12%。代价：残刃最大层数 -1。",
+              mod = {}, flag = { bladeEcho = 0.35, bladeBasicPct = 0.12, bladeCapDown = 1 } },
         },
         purple = {
             { id = "sw_p_reset", name = "瞬斩重置", desc = "三段斩伤害 +28%；三段全部命中返还冷却并获得 2 层剑意。",
@@ -711,6 +745,16 @@ Config.ClassBuffs = {
               mod = {}, flag = { parryDur = 0.3, parryIntent = 2, parryCdr = 0.6, parryCrackCap = 1 } },
             { id = "sw_p_blinkcd", name = "瞬影卸锋", desc = "瞬影连斩冷却 -1 秒；每次成功格挡为瞬影连斩叠加 1 次免费施放（技能键右上角显示，冷却中也能用，可叠层）；每段命中延长挫裂 0.5 秒。",
               mod = {}, flag = { blinkCd = -1, parryBlinkCharge = 1, blinkCrackExtend = 0.5 } },
+            -- ===== 路线A 补充 =====
+            { id = "sw_ra_splash", name = "血痕寻隙", desc = "击杀带挫裂的敌人时，按挫裂层数的 50% 溅射给 1.5 格内其他敌人（最多 3 层，溅射的挫裂持续 -1.5 秒）。",
+              mod = {}, flag = { crackSplash = 1 } },
+            -- ===== 路线B·残刃流转 =====
+            { id = "sw_rb_burst", name = "断刃爆发", desc = "每消耗 1 层残刃，该次技能伤害额外 +18%；残刃满层时释放技能附带 0.5 秒小范围击退。",
+              mod = {}, flag = { bladeBurst = 0.18, bladeKnock = 1 } },
+            { id = "sw_rb_guard", name = "残刃护体", desc = "持有残刃时受到伤害 -12%；残刃层数越高减伤越高，最多额外 +8%。",
+              mod = {}, flag = { bladeDR = 0.12, bladeDRMax = 0.08 } },
+            { id = "sw_rb_keep", name = "刃不消散", desc = "攻击命中额外获得 1 层残刃。",
+              mod = {}, flag = { edgeExtraBlade = 1 } },
         },
         gold = {
             { id = "sw_g_exec", name = "瞬杀剑意", desc = "闪影突进伤害 +52%；突进击杀立刻重置冷却并触发一次免费剑气爆发。",
@@ -731,6 +775,11 @@ Config.ClassBuffs = {
               mod = {}, flag = { parryCrackAoE = 1, parryDmgBuff = 0.30, parryCd = 2 } },
             { id = "sw_g_three", name = "千影碎击", desc = "瞬影连斩变为三段冲刺，每段都判定粉碎连携；击杀重置该技能冷却。代价：瞬影连斩冷却 +1 秒。",
               mod = {}, flag = { blinkStages = 1, blinkCombo = 1, blinkKillReset = 1, blinkCd = 1 } },
+            -- ===== 路线B·残刃流转 =====
+            { id = "sw_rb_thousand", name = "千刃流转", desc = "残刃最大层数 +2；释放技能消耗残刃时 30% 概率不消耗层数，且额外获得 1 层剑意。",
+              mod = {}, flag = { bladeCapUp = 2, bladeFree = 0.30 } },
+            { id = "sw_rb_break", name = "断锋换势", desc = "残刃满层时释放技能会清空全部残刃：接下来 4 秒每次命中额外附加攻击×0.32 物理伤害，每清 1 层延长 0.4 秒。代价：爆发结束后 3 秒剑意获取 -40%。",
+              mod = {}, flag = { bladeBreak = 1 } },
         },
         color = {
             { id = "sw_c_oni", name = "鬼剑术", desc = "剑意满时普攻变为远程拔刀剑气（3.4 倍伤害、贯穿并清弹幕）；技能伤害 +35%；剑气命中施加 1 层挫裂。",
@@ -767,6 +816,12 @@ Config.ClassBuffs = {
               mod = {}, flag = { backDist = 0.12, backPct = 0.07 } },
             { id = "sp_w_shock", name = "震地增幅", desc = "枪阵震地范围 +10%，伤害 +8%。",
               mod = {}, flag = { shockRange = 0.10, shockPct = 0.08 } },
+
+            -- 路线B 专属（枪势流）
+            { id = "sp_rb_keep", name = "回锋蓄势", desc = "回马枪命中不消耗枪势；后撤距离 +10%。",
+              mod = {}, flag = { momentumKeepBack = 1, backDist = 0.10 } },
+            { id = "sp_rb_gain", name = "枪势回响", desc = "掷枪、回马枪、枪阵震地命中也能获得 1 层枪势。",
+              mod = {}, flag = { momentumOnSkill = 1 } },
         },
         blue = {
             { id = "sp_b_chain", name = "连环挑击", desc = "第三段普攻伤害 +12%，命中使技能 1 冷却 -1 秒，并额外施加 1 层失衡。",
@@ -787,6 +842,11 @@ Config.ClassBuffs = {
               mod = {}, flag = { backPct = 0.12, backMs = 0.15, backMomentum = 0.35 } },
             { id = "sp_b_guard", name = "环震扩域", desc = "枪阵震地范围 +20%、击退 +40%、伤害 +14%。",
               mod = {}, flag = { shockRange = 0.20, shockKnock = 0.4, shockPct = 0.14 } },
+
+            { id = "sp_rb_cap", name = "枪势上限", desc = "枪势上限 +1；失衡层数上限 +1。",
+              mod = {}, flag = { momentumMax = 1, staggerCapUp = 1 } },
+            { id = "sp_rb_shock", name = "连环震地", desc = "枪阵震地连续释放两段冲击波，每次命中叠高失衡。代价：冷却 +1.2 秒。",
+              mod = {}, flag = { shockWaves = 1, shockStaggerStack = 1, shockCd = 1.2 } },
         },
         purple = {
             { id = "sp_p_sweep", name = "横扫千军", desc = "第二段普攻范围 +25%、伤害 +28%，并给范围内敌人施加 1 层失衡。",
@@ -812,6 +872,11 @@ Config.ClassBuffs = {
               mod = {}, flag = { backDist = 0.2, shockRange = 0.2, shockHunt = 0.45 } },
             { id = "sp_p_shockrefund", name = "震荡蓄势", desc = "枪阵震地命中 2 名以上敌人时 50% 概率返还 1 层枪势；震荡扩散 +0.5 格。",
               mod = {}, flag = { shockRefund = 0.5, spreadAdd = 0.5 } },
+
+            { id = "sp_rb_free", name = "枪势豁免", desc = "掷枪、回马枪、枪阵震地不消耗枪势。代价：这三个技能冷却 +20%。",
+              mod = {}, flag = { momentumFreeNew = 1, skillCdMul = 0.2 } },
+            { id = "sp_rb_ghost", name = "残影枪势", desc = "释放技能时 40% 概率召唤残影复刻该技能；残影命中也能积攒枪势。",
+              mod = {}, flag = { phantomPct = 0.4, phantomMomentum = 1 } },
         },
         gold = {
             { id = "sp_g_blood", name = "嗜血裁决", desc = "1A 伤害 +40% 且吸血 8%；2A 伤害 +45%，命中额外造成 8% 攻击力真实伤害（无视减伤）；3A 必定暴击、伤害 +50%，暴击命中直接叠满失衡。",
@@ -838,6 +903,11 @@ Config.ClassBuffs = {
             { id = "sp_g_quake", name = "万枪撼地", desc = "枪阵震地连续释放两段冲击波；每次命中叠高失衡；震荡时大范围扩散挫裂。代价：冷却 +2.5 秒。",
               mod = {}, flag = { shockWaves = 1, shockStaggerStack = 1,
                   shockSpreadCrack = 1, shockCd = 2.5 } },
+
+            { id = "sp_rb_crack", name = "裂阵奔雷", desc = "触发震荡时大范围扩散挫裂，震荡连携伤害 +35%。",
+              mod = {}, flag = { shockSpreadCrack = 1, comboDmg = 0.35, spreadAdd = 0.5 } },
+            { id = "sp_rb_flow", name = "势流不止", desc = "技能命中后额外获得 1 层枪势；所有伤害 +15%。代价：枪势上限不变，普攻伤害 -8%。",
+              mod = { basicPct = -0.08 }, flag = { momentumOnSkill = 1, allDmgPct = 0.15 } },
         },
         color = {
             { id = "sp_c_shadow", name = "逐影千旋", desc = "残影复刻技能 55% 伤害，复刻命中也能积攒枪势、施加失衡；所有伤害 +30%。",
@@ -875,6 +945,12 @@ Config.ClassBuffs = {
               mod = {}, flag = { volleyPct = 0.08 } },
             { id = "ra_w_swap", name = "掠影轻步", desc = "掠袭换位冷却 -0.6 秒，瞬移后移速 +10%。",
               mod = {}, flag = { swapCd = -0.6, swapMs = 0.10 } },
+
+            -- 路线B 专属（罗网猎手）
+            { id = "ra_rb_trap", name = "罗网加固", desc = "陷阱范围 +15%、持续 +0.5 秒，冷却 -0.4 秒。",
+              mod = {}, flag = { trapRadius = 0.15, trapDur = 0.5, trapCd = -0.4 } },
+            { id = "ra_rb_mark", name = "狩猎标记", desc = "普攻命中带猎痕目标时技能冷却 -0.15 秒，普攻伤害 +7%。",
+              mod = {}, flag = { huntCdr = 0.15, huntBasicPct = 0.07 } },
         },
         blue = {
             { id = "ra_b_pierce", name = "破甲箭矢", desc = "猎痕衰减变慢；强化普攻伤害 +14%。",
@@ -903,6 +979,11 @@ Config.ClassBuffs = {
               mod = {}, flag = { volleyArrows = 1, volleyPct = 0.13 } },
             { id = "ra_b_swap", name = "瞬跃增益", desc = "掠袭换位后该次普攻伤害额外 +8%，瞬移后移速 +10%，该次普攻 +12%。",
               mod = {}, flag = { swapAs = 0.08, swapMs = 0.10, swapBasicPct = 0.12 } },
+
+            { id = "ra_rb_crit", name = "罗网暴击", desc = "陷阱必定暴击；陷阱减速 +15%。",
+              mod = {}, flag = { trapCrit = 1, trapSlow = 0.15 } },
+            { id = "ra_rb_hunt", name = "陷阱烙印", desc = "陷阱命中额外施加 1 层猎痕；陷阱范围 +10%。",
+              mod = {}, flag = { trapHuntStacks = 1, trapRadius = 0.10 } },
         },
         purple = {
             { id = "ra_p_stacks", name = "多层烙印", desc = "普攻一次叠加 2 层猎痕。",
@@ -935,6 +1016,11 @@ Config.ClassBuffs = {
               mod = {}, flag = { volleyArrows = 2, swapCd = -2 } },
             { id = "ra_p_swap2", name = "瞬猎奔袭", desc = "掠袭换位对周围施加猎痕，换位后第一次攻击 +20% 伤害。",
               mod = {}, flag = { swapAoeHunt = 1, swapBasicPct = 0.2 } },
+
+            { id = "ra_rb_snipe", name = "定点爆破", desc = "穿魂狙击伤害 +20%，命中产生 1.2 倍范围爆炸并叠加猎痕。",
+              mod = {}, flag = { snipePct = 0.2, snipeBoom = 1.2 } },
+            { id = "ra_rb_escape", name = "脱离险境", desc = "疾退腾挪无敌时间 +0.3 秒；受到伤害降低 6%。",
+              mod = {}, flag = { dodgeInvuln = 0.3, hurtReduction = 0.06 } },
         },
         gold = {
             { id = "ra_g_frost", name = "冰封刻印", desc = "普攻减速 35%，暴击时减速翻倍；普攻伤害 +42%，暴击额外叠 1 层猎痕。",
@@ -952,6 +1038,11 @@ Config.ClassBuffs = {
               mod = {}, flag = { volleyArrows = 4, volleyComboChance = 0.4, volleyPct = 0.35 } },
             { id = "ra_g_shuttle", name = "猎影穿梭", desc = "掠袭换位 +1 层充能，换位后首次攻击必定暴击；触发追猎时返还 1 层充能。代价：冷却 +2.5 秒。",
               mod = {}, flag = { swapCharge = 1, swapCrit = 1, swapComboReset = 1, swapCd = 2.5 } },
+
+            { id = "ra_rb_volley", name = "万箭齐发", desc = "箭影连射 +2 支箭，每支伤害 +18%。",
+              mod = {}, flag = { volleyArrows = 2, volleyPct = 0.18 } },
+            { id = "ra_rb_exec", name = "猎首终结", desc = "对 35% 生命以下敌人额外 +35% 伤害；击杀时全部技能冷却 -0.4 秒。",
+              mod = {}, flag = { executePct = 0.35, killCdr = 0.4 } },
         },
         color = {
             { id = "ra_c_fate", name = "命运箭矢", desc = "普攻随机附带溅射 / 吸血 / 范围伤害之一；总伤害 +35%，所有效果都能叠加猎痕。",
@@ -978,8 +1069,6 @@ Config.ClassBuffs = {
               mod = {}, flag = { icePct = 0.10 } },
             { id = "ma_w_bolt", name = "雷电亲和", desc = "电系伤害 +10%。",
               mod = {}, flag = { boltPct = 0.10 } },
-            { id = "ma_w_siphon", name = "能量虹吸", desc = "击杀时全部技能冷却 -0.3 秒。",
-              mod = {}, flag = { killCdr = 0.3 } },
             { id = "ma_w_spread", name = "灼烧蔓延", desc = "燃烧扩散范围 +0.5 格。",
               mod = {}, flag = { burnSpread = 0.5 } },
             { id = "ma_w_frostarc", name = "冰冻蔓延", desc = "冰冻波扇形 +18°。",
@@ -994,10 +1083,18 @@ Config.ClassBuffs = {
               mod = {}, flag = { m3Pct = 0.15 } },
             { id = "ma_w_blizzard", name = "暴风雪强化", desc = "暴风雪持续时间 +1 秒。",
               mod = {}, flag = { blizzardDur = 1 } },
-            { id = "ma_w_static", name = "静电增幅", desc = "静电力场伤害 +20%。",
+            { id = "ma_w_static", name = "静电增幅", desc = "静电力场伤害 +20%（力场每跳结算都吃加成）。",
               mod = {}, flag = { m7Pct = 0.20 } },
+
+            -- 路线B 专属（极寒掌控）
+            { id = "ma_rb_ice", name = "寒冰亲和", desc = "冰系伤害 +9%，冰冻时间 +0.3 秒。",
+              mod = {}, flag = { icePct = 0.09, freezeDur = 0.3 } },
+            { id = "ma_rb_arc", name = "冰冻扩幅", desc = "冰冻波扇形 +15°。",
+              mod = {}, flag = { freezeArc = 15 } },
         },
         blue = {
+            { id = "ma_b_siphon", name = "能量虹吸", desc = "击杀时全部技能冷却 -0.3 秒。",
+              mod = {}, flag = { killCdr = 0.3 } },
             { id = "ma_b_flame", name = "烈焰延伸", desc = "烈焰冲击的燃烧持续 +3 秒。",
               mod = {}, flag = { m6Burn = 3 } },
             { id = "ma_b_pierceice", name = "寒冰刺骨", desc = "冰冻波扇形 +35°，冰冻时间 +0.6 秒。",
@@ -1022,6 +1119,11 @@ Config.ClassBuffs = {
               mod = {}, flag = { blizzardIce = 0.10 } },
             { id = "ma_b_charge", name = "过载充能", desc = "闪电链每连锁一个目标回复 0.3 秒技能冷却。",
               mod = {}, flag = { boltKillCdr = 0.3 } },
+
+            { id = "ma_rb_blizzard", name = "暴雪延长", desc = "暴风雪持续时间 +1.2 秒，范围内减速提升 10%。",
+              mod = {}, flag = { blizzardDur = 1.2, blizzardSlow = 0.1 } },
+            { id = "ma_rb_armor", name = "冰壳护体", desc = "冰系技能命中时获得护盾；冰系伤害 +6%。",
+              mod = {}, flag = { iceArmor = 1, icePct = 0.06 } },
         },
         purple = {
             { id = "ma_p_lava", name = "熔岩之心", desc = "火系技能命中时额外生成一片余烬地面，持续 2 秒并造成持续灼烧；最多同时存在 6 片，可叠加。",
@@ -1030,6 +1132,8 @@ Config.ClassBuffs = {
               mod = {}, flag = { blizzardSlow = 0.5, blizzardIce = 0.2 } },
             { id = "ma_p_thunder", name = "雷暴导体", desc = "静电力场范围内电系伤害 +40%。",
               mod = {}, flag = { staticBolt = 0.4 } },
+            { id = "ma_p_winter", name = "永恒寒冬", desc = "暴风雪范围内敌人减速 50%，每秒受 0.25 倍攻击伤害。",
+              mod = {}, flag = { eternalWinter = 1 } },
             { id = "ma_p_resonance", name = "元素协调", desc = "火/冰/电各带一个时，元素连携伤害额外 +35%。",
               mod = {}, flag = { elemComboPct = 0.35 } },
             { id = "ma_p_dragon", name = "龙息术", desc = "烈焰冲击变为 2 秒的持续火焰喷射：射程约 9 格、宽 85°，窄而长，对着的方向持续灼烧并点燃；总伤害更高但秒伤更低。",
@@ -1040,16 +1144,19 @@ Config.ClassBuffs = {
               mod = {}, flag = { lightningStorm = 1 } },
             { id = "ma_p_emberstorm", name = "余烬风暴", desc = "烈焰冲击对燃烧敌人的增伤 +50%（额外）。",
               mod = {}, flag = { burnBonus = 0.5 } },
-            { id = "ma_p_zero", name = "绝对零度", desc = "冰冻波对已冰冻敌人额外造成 1.0 倍攻击伤害。",
+            { id = "ma_p_zero", name = "绝对零度", desc = "冰锥 / 暴风雪只减速、不造成冰冻，但它们的减速会让冰冻波更容易冻住目标：对已冰冻目标额外造成 1.0 倍攻击伤害。",
               mod = {}, flag = { absoluteZero = 1 } },
-            { id = "ma_p_thundergod", name = "雷神之怒", desc = "雷击术暴击倍率提升至 2.5。",
+            { id = "ma_p_thundergod", name = "雷神之怒", desc = "雷击术必定暴击，且暴击倍率固定为 2.5 倍（不再吃普通暴击率/暴击伤害）。",
               mod = {}, flag = { thunderCrit = 2.5 } },
+
+            { id = "ma_rb_nova", name = "霜爆新星", desc = "冰冻波变为以自身为中心的圆形扩散，冰冻时间 +0.5 秒。",
+              mod = {}, flag = { iceNova = 1, freezeDur = 0.5 } },
+            { id = "ma_rb_slowfield", name = "寒霜压制", desc = "暴风雪范围内敌人减速 +15%，冰系伤害 +12%。",
+              mod = {}, flag = { blizzardSlow = 0.15, icePct = 0.12 } },
         },
         gold = {
             { id = "ma_g_phoenix", name = "凤凰余烬", desc = "火系击杀时自动释放一次火球术（不耗冷却），并留下余烬。",
               mod = {}, flag = { phoenix = 1 } },
-            { id = "ma_g_winter", name = "永恒寒冬", desc = "暴风雪范围内敌人减速 50%，每秒受 0.15 倍攻击伤害。",
-              mod = {}, flag = { eternalWinter = 1 } },
             { id = "ma_g_thunder", name = "雷霆万钧", desc = "闪电链对生命低于 50% 的敌人伤害翻倍。",
               mod = {}, flag = { thunderExecute = 1 } },
             { id = "ma_g_ultimate", name = "元素共鸣·极", desc = "每释放一个技能，全元素伤害 +5%（最多 5 层，持续 8 秒）。",
@@ -1079,6 +1186,123 @@ Config.ClassBuffs = {
         },
     },
 }
+
+-- ---------------------------------------------------------------- 职业路线
+-- 一个职业可以有两条互斥的成长路线。没有列在这里的职业 = 只有一条路线，不弹选择。
+-- B 路线的海克斯池由 RoutePoolB 白名单决定（其余条目只属于 A 路线），
+-- 通用条目在两边都会出现。
+Config.Routes = {
+    swordsman = {
+        A = { name = "粉碎裂解", desc = "挫裂 / 失衡触发粉碎连携，靠剑意打爆发" },
+        B = { name = "残刃流转", desc = "攻击积攒锋痕，施法转化为残刃，强化技能输出" },
+    },
+    spearman = {
+        A = { name = "连势枪阵", desc = "三段连击 + 铁枪固守反打 + 震地控场" },
+        B = { name = "枪势奔雷", desc = "靠枪势与震地连携打爆发，技能不耗枪势、越打越顺" },
+    },
+    ranger = {
+        A = { name = "猎箭游走", desc = "边跑边射，靠普攻与机动性风筝" },
+        B = { name = "罗网猎首", desc = "陷阱 + 猎痕 + 狙击，控住再打高伤" },
+    },
+    mage = {
+        A = { name = "元素迸发", desc = "火冰电三系点满，靠元素连携爆发" },
+        B = { name = "极寒掌控", desc = "冰冻与减速控场，暴风雪里慢慢磨死" },
+    },
+}
+
+-- B 专属强化 id 前缀（A 路线靠它把 B 专属条目过滤掉）
+Config.RouteBPrefix = {
+    swordsman = "sw_rb_",
+    spearman = "sp_rb_",
+    ranger = "ra_rb_",
+    mage = "ma_rb_",
+}
+
+-- B 路线允许出现的专属海克斯（按职业）。没列出的专属条目只在 A 路线出现。
+Config.RoutePoolB = {
+    swordsman = {
+        -- 通用白色
+        "sw_w_dashcd", "sw_w_stancedur", "sw_w_vamp", "sw_w_step", "sw_w_crit",
+        "sw_w_hp", "sw_w_spin", "sw_w_guard", "sw_w_blink",
+        -- 通用蓝色
+        "sw_b_dashheal", "sw_b_calm", "sw_b_flow", "sw_b_chase", "sw_b_lowhp",
+        "sw_b_refund", "sw_b_guardheal",
+        -- 通用紫色
+        "sw_p_reset", "sw_p_soft", "sw_p_invuln", "sw_p_control",
+        -- 通用彩色（特化）
+        "sw_c_symbiosis", "sw_c_misalign",
+        -- A 优选 / B 可用
+        "sw_g_endless", "sw_c_compensate",
+        -- 路线B 专属
+        "sw_rb_edgekeep", "sw_rb_basic", "sw_rb_convert", "sw_rb_refund", "sw_rb_echo",
+        "sw_rb_burst", "sw_rb_guard", "sw_rb_keep", "sw_rb_thousand", "sw_rb_break",
+    },
+    spearman = {
+        -- 通用白色
+        "sp_w_blade", "sp_w_dashcd", "sp_w_lift", "sp_w_throww", "sp_w_back", "sp_w_shock",
+        -- 通用蓝色
+        "sp_b_dashheal", "sp_b_pierce", "sp_b_throw", "sp_b_back", "sp_b_flow",
+        -- 通用紫色
+        "sp_p_dash2", "sp_p_break", "sp_p_air", "sp_p_throwpierce", "sp_p_shockrefund", "sp_p_resonance",
+        -- 通用彩色（特化）
+        "sp_c_shadow", "sp_c_cycle", "sp_c_compensate", "sp_c_charge",
+        -- A 优选 / B 可用
+        "sp_g_blood", "sp_g_chase", "sp_g_return", "sp_g_allmomentum", "sp_g_backcharge",
+        -- 路线B 专属
+        "sp_rb_keep", "sp_rb_gain", "sp_rb_cap", "sp_rb_shock",
+        "sp_rb_free", "sp_rb_ghost", "sp_rb_crack", "sp_rb_flow",
+    },
+    ranger = {
+        "ra_w_bow", "ra_w_range", "ra_w_vital", "ra_w_trap", "ra_w_volley", "ra_w_swap",
+        "ra_b_pierce", "ra_b_snipe", "ra_b_trap", "ra_b_volley", "ra_b_swap", "ra_b_dodge",
+        "ra_p_stacks", "ra_p_air", "ra_p_markdmg", "ra_p_trap2", "ra_p_volley2", "ra_p_swap2",
+        "ra_g_frost", "ra_g_trap", "ra_g_rain", "ra_g_shuttle",
+        "ra_c_fate", "ra_c_sky", "ra_c_cycle", "ra_c_twin",
+        "ra_rb_trap", "ra_rb_mark", "ra_rb_crit", "ra_rb_hunt",
+        "ra_rb_snipe", "ra_rb_escape", "ra_rb_volley", "ra_rb_exec",
+    },
+    mage = {
+        "ma_w_ice", "ma_w_frostarc", "ma_w_icewave", "ma_w_blizzard", "ma_w_static",
+        "ma_b_pierceice", "ma_b_iceshield", "ma_b_icespike", "ma_b_static", "ma_b_frostfield",
+        "ma_p_frozen", "ma_p_winter", "ma_p_nova", "ma_p_zero", "ma_p_resonance",
+        "ma_g_icearmor", "ma_g_ultimate", "ma_g_elemoverload",
+        "ma_c_melt", "ma_c_time", "ma_c_echo",
+        "ma_rb_ice", "ma_rb_arc", "ma_rb_blizzard", "ma_rb_armor",
+        "ma_rb_nova", "ma_rb_slowfield",
+    },
+}
+
+---@param classId string|nil
+---@return table|nil
+function Config.RoutesOf(classId)
+    return Config.Routes[classId or Config.PlayerClass]
+end
+
+---@param route string|nil
+---@return boolean
+function Config.RouteHasB(route)
+    return route == "B"
+end
+
+-- 当前路线下某条专属海克斯能不能出现
+---@param buff table
+---@param route string|nil
+---@return boolean
+function Config.BuffInRoute(buff, route)
+    if not Config.RoutesOf() then return true end      -- 该职业没有分路线
+    if Config.RouteHasB(route) then
+        local pool = Config.RoutePoolB[Config.PlayerClass]
+        if not pool then return true end
+        for _, id in ipairs(pool) do
+            if id == buff.id then return true end
+        end
+        return false
+    end
+    -- A 路线：B 专属条目不能出现（按职业前缀判断）
+    local prefix = Config.RouteBPrefix[Config.PlayerClass]
+    if prefix and type(buff.id) == "string" and buff.id:sub(1, #prefix) == prefix then return false end
+    return true
+end
 
 -- 当前使用的职业（后续接入多职业时改这里 / 改成存档字段）
 Config.PlayerClass = "swordsman"
@@ -1131,7 +1355,6 @@ Config.ClassBuffSkills = {
         ma_p_lava = { 1, 6, 8 }, ma_p_frozen = { 9 }, ma_p_thunder = { 7 },
         ma_p_dragon = { 6 }, ma_p_nova = { 2 }, ma_p_storm = { 5 },
         ma_p_emberstorm = { 6 }, ma_p_zero = { 2 }, ma_p_thundergod = { 3 },
-        ma_g_phoenix = { 1, 6, 8 }, ma_g_winter = { 9 },
     },
 }
 
@@ -1171,7 +1394,6 @@ Config.ClassBuffElements = {
         ma_p_frozen = { ice = true },
         ma_p_nova = { ice = true },
         ma_p_zero = { ice = true },
-        ma_g_winter = { ice = true },
         ma_g_icearmor = { ice = true },
         -- 电
         ma_w_bolt = { bolt = true },

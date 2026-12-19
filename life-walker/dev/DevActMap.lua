@@ -60,7 +60,7 @@ end
 -- ---------------------------------------------------------------- ② 层卡
 local function TestCards()
     local totalCards, safeCount, maxAbsRisk, totalRolls = 0, 0, 0, 0
-    local sameLabelRolls, normalCollapse = 0, 0
+    local sameLabelRolls, relativeLabelRolls = 0, 0
     local paretoPairs, paretoWorst, paretoRolls = 0, nil, 0
     local baseSilverSum, nowSilverSum, silverFixCards = 0, 0, 0
     local maxFixRatio = 1
@@ -140,22 +140,20 @@ local function TestCards()
             -- 曾经第 20 关三张全「轻松」——归一阶梯最高只到混战，永远够不到
             -- MapTargetCost(20)=1.75，risk 恒为负。玩家在界面上看到的是三张一模一样的卡，
             -- 而当时 DevActMap 只断言结构合法，这种「看起来没问题」的退化它抓不到。
+            -- B1（2026-11-11）：三张卡落在同档时，ActMap.BreakLabelCollapse 已按组内相对位置拆开；
+            -- 所以这里可以断言「永远不全部同名」。带 labelRelative 的卡显示的档名是相对组内的，
+            -- 不是绝对阈值档——所以卡面上的 risk 数字不能省。
             local label0 = cards[1].riskLabel
             local labelSame = true
+            local relShift = 0
             for _, card in ipairs(cards) do
                 if card.riskLabel ~= label0 then labelSame = false end
+                if card.labelRelative then relShift = relShift + 1 end
             end
-            if labelSame then
-                sameLabelRolls = sameLabelRolls + 1
-                if label0 == "常规" then
-                    -- 宽档（-0.20~0.10，0.30 宽）：低级关卡三张卡都落在里面很正常，
-                    -- 不是归一坏了，是「绝对阈值分不开轻重」——那是方案 B 的事。
-                    normalCollapse = normalCollapse + 1
-                else
-                    check("三张卡的风险档不全同名（第 " .. level .. " 关）", false,
-                        label0 .. " ×3")
-                end
-            end
+            if relShift > 0 then relativeLabelRolls = relativeLabelRolls + 1 end
+            if labelSame then sameLabelRolls = sameLabelRolls + 1 end
+            check("三张卡的风险档不全同名（第 " .. level .. " 关）", not labelSame,
+                label0 .. " ×3")
 
             -- 帕累托（M1 后变成硬断言）：不该存在「既更难、又给得更少」的卡——
             -- 那种卡在三选一里永远没有选它的理由。2026-11-11 第 10 关就是：
@@ -207,8 +205,8 @@ local function TestCards()
     end
     print(string.format("[Act] 层卡：%d 张，其中低风险 %d 张（%.0f%%），最大 |risk|=%.3f，银币区间 %d~%d",
         totalCards, safeCount, safeCount / math.max(1, totalCards) * 100, maxAbsRisk, minSilver, maxSilver))
-    print("[Act] 风险档：" .. sameLabelRolls .. "/" .. totalRolls .. " 次抽卡三张同名，其中三张全「常规」"
-        .. normalCollapse .. " 次")
+    print("[Act] 风险档：" .. sameLabelRolls .. "/" .. totalRolls .. " 次抽卡三张同名（B1 后应为 0）；"
+        .. relativeLabelRolls .. " 次用到了组内相对档名")
     print("[Act] 帕累托：" .. paretoRolls .. "/" .. totalRolls .. " 次抽卡存在被支配的卡（共 "
         .. paretoPairs .. " 个卡-卡支配对）"
         .. (paretoWorst and ("；例：第 " .. paretoWorst.level .. " 关 " .. paretoWorst.desc) or ""))
@@ -218,6 +216,42 @@ local function TestCards()
         (maxFixRatio - 1) * 100))
     check("低风险卡占比合理（>=30%）", safeCount / math.max(1, totalCards) >= 0.30,
         safeCount .. "/" .. totalCards)
+
+    -- 无尽等效关卡诊断（只打印，不断言）：无尽第 N 层 = 主线第 N+9 关。
+    -- 用途：将来如果层卡也要进无尽，先看高关卡会不会退化成「三张全是轻松」。
+    local infMin, infMax, infSame, infRolls = 1e9, -1e9, 0, 0
+    local bestLevel, bestRisk = 0, -1e9
+    local labelCount = {}
+    local perLevel = {}
+    for lv = 21, 60, 3 do
+        local lvLo = 1e9
+        for _ = 1, 3 do
+            local cards = ActMap.RollCards(lv)
+            infRolls = infRolls + 1
+            local lo, hi = 1e9, -1e9
+            local same = true
+            for i, c in ipairs(cards) do
+                if c.risk < lo then lo = c.risk end
+                if c.risk > hi then hi = c.risk end
+                if i > 1 and c.riskLabel ~= cards[1].riskLabel then same = false end
+                labelCount[c.riskLabel] = (labelCount[c.riskLabel] or 0) + 1
+            end
+            if same then infSame = infSame + 1 end
+            if lo < infMin then infMin = lo end
+            if lo < lvLo then lvLo = lo end
+            if hi > infMax then infMax = hi end
+            if hi > bestRisk then bestRisk = hi; bestLevel = lv end
+        end
+        -- 每关取「三张卡里最低的 risk」，代表这一关玩家能选到的最难一张有多难
+        perLevel[#perLevel + 1] = string.format("%d:%+.2f", lv, lvLo)
+    end
+    local parts = {}
+    for _, name in ipairs({ "轻松", "常规", "吃紧", "险恶" }) do
+        parts[#parts + 1] = name .. "=" .. tostring(labelCount[name] or 0)
+    end
+    print(string.format("[Act] 无尽等效关卡（21–60，各 3 次）：risk 区间 %+.2f ~ %+.2f；三张同档 %d/%d；档位分布 %s；最乐观的是第 %d 关，最高 risk 才 %+.2f",
+        infMin, infMax, infSame, infRolls, table.concat(parts, " "), bestLevel, bestRisk))
+    print("[Act] 逐关最低 risk（三张里最难的）：" .. table.concat(perLevel, " "))
 end
 
 -- ---------------------------------------------------------------- ③ 局内节点图
@@ -344,11 +378,16 @@ local function TestBudget()
                 check("不期而遇至少两个选项（" .. def.id .. "）", #def.options >= 2, #def.options)
                 local hasCost = false
                 for _, opt in ipairs(def.options) do
-                    -- 代价可以是「花资源」，也可以是「把本层变难」（stepRisk）
+                    -- 代价可以是「花资源」，也可以是「把本层变难」（stepRisk），
+                    -- 还可以藏在掷骰里（rollId 指向的牌桌有输面）
                     if opt.cost then hasCost = true end
-                    -- 新版「押钱袋」把代价写在 rollId 的牌桌结果里
-                    if opt.rollId then hasCost = true end
                     if opt.gain and opt.gain.stepRisk then hasCost = true end
+                    if opt.rollId then
+                        local rd = Opportunity.DefByID(opt.rollId)
+                        for _, tier in ipairs(rd and rd.roll or {}) do
+                            if tier.cost then hasCost = true end
+                        end
+                    end
                 end
                 check("不期而遇至少一个选项带代价（" .. def.id .. "）", hasCost)
             end
@@ -376,6 +415,13 @@ local function TestBudget()
         end
     end
     print(string.format("[Act] 机遇池：%d 条，%d 个选项", defs, options))
+    -- 房间期望银币实测：拿去和 docs/ACT_MAP.md 第 3 节手算的汇率对账，避免文档和代码漂移
+    local kinds = { "light", "standard", "mixed", "elite", "double", "boss" }
+    local parts = {}
+    for _, k in ipairs(kinds) do
+        parts[#parts + 1] = k .. "=" .. ActMap.RoomSilver(k)
+    end
+    print("[Act] 房间期望银币：" .. table.concat(parts, " "))
     check("四种节点都有条目",
         #Opportunity.ByKind.village > 0 and #Opportunity.ByKind.encounter > 0
         and #Opportunity.ByKind.wish > 0 and #Opportunity.ByKind.chance > 0)
@@ -455,7 +501,7 @@ local function TestOffers()
     check("不期而遇能抽到", total > 0, total)
     local expectedMap, expectedTotal = {}, 0
     for _, def in ipairs(Opportunity.ByKind.encounter) do
-        if (def.minLevel or 1) <= 10 then
+        if not def.beatOnly and (def.minLevel or 1) <= 10 then
             expectedMap[def.id] = def.weight
             expectedTotal = expectedTotal + def.weight
         end
@@ -466,6 +512,14 @@ local function TestOffers()
         local ok = math.abs(got - expect) <= math.max(6, expect * 0.40)
         check("权重分布合理（" .. id .. "）", ok, string.format("got %d, expect %.1f", got, expect))
     end
+
+    -- 记账人那三条是节拍专用的（beatOnly），绝不能从随机池里冒出来：
+    -- 否则「第一次见面」会变成「隔两层又见一次」，系列感直接碎
+    local strays = 0
+    for _, def in ipairs(Opportunity.ByKind.encounter) do
+        if def.beatOnly then strays = strays + (counts[def.id] or 0) end
+    end
+    check("节拍条目不进随机池", strays == 0, strays)
 
     -- 未知类型不应该炸
     local okCall = pcall(function() return Opportunity.Offer(ctx, "nope") end)
@@ -580,8 +634,522 @@ local function TestVillageDrop()
     print(string.format("[Act] 村落掉落：%.1f%%（目标 12%%）", rate * 100))
 end
 
+-- ---------------------------------------------------------------- ⑨ 记账人节拍
+-- 验收标准（写设计稿时就定了）：
+--   第 3 层、摊牌层出现率 100%；非节拍层 0%；同一人不会连着两层；
+--   节拍位置随总关数缩放，不写死；三条机遇的数值一分没动。
+local function TestBeat()
+    -- 1) 30 关：首现在第 3 层，且不是一开局就塞
+    local ctx = Opportunity.MakeContext({ level = 2 })
+    check("第 2 层还不到记账人", Opportunity.BeatOffer(ctx) == nil)
+    ctx = Opportunity.MakeContext({ level = 3 })
+    local first = Opportunity.BeatOffer(ctx)
+    check("第 3 层必现半张脸的商人", first ~= nil and first.id == "e_peddler",
+        first and first.id or "nil")
+    check("首次出场的人还不认识你", first and first.text == Opportunity.DefByID("e_peddler").text)
+
+    -- 2) 节拍不会在同一层反复放
+    check("同一层不会重复放节拍", Opportunity.BeatOffer(ctx) == nil)
+
+    -- 3) 200 局整条跑一遍：四个节拍都齐、顺序对、间隔够、不重放
+    local N = 200
+    local missing, outOfOrder, tooClose, dup = 0, 0, 0, 0
+    local levelSum = { meet = 0, mid = 0, showdown = 0, echo = 0 }
+    for _ = 1, N do
+        local c = Opportunity.MakeContext({ level = 1 })
+        local order = {}
+        local seen = {}
+        for lv = 1, 30 do
+            c.level = lv
+            local offer = Opportunity.BeatOffer(c)
+            if offer then
+                if seen[offer.id] then dup = dup + 1 end
+                seen[offer.id] = lv
+                order[#order + 1] = offer.id
+            end
+        end
+        local want = { "e_peddler", "e_toll", "e_debt", "beat_echo" }
+        for i = 1, 4 do
+            if not seen[want[i]] then missing = missing + 1 end
+        end
+        for i = 2, #order do
+            local a, b = seen[order[i - 1]], seen[order[i]]
+            if b and a and b <= a then outOfOrder = outOfOrder + 1 end
+        end
+        if seen.e_peddler and seen.e_toll and (seen.e_toll - seen.e_peddler) < 3 then tooClose = tooClose + 1 end
+        if seen.e_toll and seen.e_debt and (seen.e_debt - seen.e_toll) < 3 then tooClose = tooClose + 1 end
+        levelSum.meet = levelSum.meet + (seen.e_peddler or 0)
+        levelSum.mid = levelSum.mid + (seen.e_toll or 0)
+        levelSum.showdown = levelSum.showdown + (seen.e_debt or 0)
+        levelSum.echo = levelSum.echo + (seen.beat_echo or 0)
+    end
+    check("四个节拍一局内都会出现", missing == 0, missing)
+    check("节拍顺序正确", outOfOrder == 0, outOfOrder)
+    check("节拍不重复放", dup == 0, dup)
+    check("节拍之间至少隔 3 层", tooClose == 0, tooClose)
+    print(string.format("[Act] 记账人节拍平均层数：初见 %.1f / 中段 %.1f / 摊牌 %.1f / 回声 %.1f",
+        levelSum.meet / N, levelSum.mid / N, levelSum.showdown / N, levelSum.echo / N))
+
+    -- 4) 总关数变了，节拍跟着缩：主线以后加关卡不用改表
+    local c12 = Opportunity.MakeContext({ level = 1, totalLevels = 12 })
+    check("12 关时第 1 层不插节拍", Opportunity.BeatOffer(c12) == nil)
+    c12.level = 2
+    local o12 = Opportunity.BeatOffer(c12)
+    check("12 关时首现提前到第 2 层", o12 ~= nil and o12.id == "e_peddler",
+        o12 and o12.id or "nil")
+    local c60 = Opportunity.MakeContext({ level = 5, totalLevels = 60 })
+    check("60 关时第 5 层还不到记账人", Opportunity.BeatOffer(c60) == nil)
+
+    -- 5) 不管哪一关，节拍卡都在预算内（文案改了、数值一个字没动）
+    local cAll = Opportunity.MakeContext({ level = 10, state = { silver = 200, hp = 100, maxHp = 100, items = 2 } })
+    for _, id in ipairs({ "e_peddler", "e_toll", "e_debt" }) do
+        local o = Opportunity.Offer(cAll, "encounter", 0, id)
+        check("节拍卡能指定抽出（" .. id .. "）", o ~= nil and #o.options >= 2)
+        for _, opt in ipairs(o and o.options or {}) do
+            local ok, reason = Opportunity.WithinCap("encounter", opt.gain, opt.cost)
+            check("节拍卡选项在预算内（" .. id .. " / " .. tostring(opt.label) .. "）", ok, reason)
+        end
+    end
+
+    -- 6) 数值没变：三条的银币等价与改动前逐项相等
+    local expect = {
+        e_peddler = 64 - 60,   -- 紫 64 换 60 银币
+        e_toll = 115 - 40,     -- 金 115 换 40 银币（硬闯那条 15-20% 血另算）
+        e_debt = 115 - 70,     -- 金 115 换 70 银币
+    }
+    for id, want in pairs(expect) do
+        local def = Opportunity.DefByID(id)
+        local got = Opportunity.SilverEquivalent(def.options[1].gain, def.options[1].cost)
+        check("节拍卡数值未变（" .. id .. "）", math.abs(got - want) < 1e-6, string.format("got %.2f want %.2f", got, want))
+    end
+
+    -- 7) 记账真的被记住：付过 / 拒过，下一次开场白不一样
+    local paid = Opportunity.MakeContext({ level = 3, state = { silver = 100, hp = 100, maxHp = 100 } })
+    local meet = Opportunity.BeatOffer(paid)
+    Opportunity.Resolve(paid, meet, 1)   -- 付钱
+    check("付钱后记下 paid", Opportunity.MarkGet(paid, "jizhang") == "paid")
+    local second
+    for lv = 4, 20 do
+        paid.level = lv
+        second = Opportunity.BeatOffer(paid)
+        if second then break end
+    end
+    check("第二次见面找到了", second ~= nil, second and second.id or "nil")
+    check("第二次见面读到了 paid", Opportunity.MarkGet(paid, "jizhang") == "paid")
+    check("第二次见面价格没变", second and second.options[1].cost.silver == 40)
+    check("付过钱那次开场白和第一次不同",
+        second and second.text ~= Opportunity.DefByID("e_toll").text)
+    Opportunity.Resolve(paid, second, 2) -- 硬闯
+    check("硬闯记为 refused", Opportunity.MarkGet(paid, "jizhang") == "refused")
+    check("付过钱会被数着（回声卡要用）", Opportunity.MarkGet(paid, "jizhangPaid") == 1)
+
+    -- 8) 回声卡是「只有一句人话」的卡，不能报「什么也没发生」
+    local echo, beatCtx = nil, Opportunity.MakeContext({ level = 1 })
+    for lv = 1, 30 do
+        beatCtx.level = lv
+        local o = Opportunity.BeatOffer(beatCtx)
+        if o and o.id == "beat_echo" then echo = o end
+    end
+    check("回声卡会出现", echo ~= nil)
+    if echo then
+        local lines, ok = Opportunity.Resolve(beatCtx, echo, 1)
+        check("回声卡选项可用", ok ~= false)
+        check("回声卡说人话不说「什么也没发生」", lines and lines[1] ~= "什么也没发生。", lines and lines[1])
+    end
+end
+
+-- ---------------------------------------------------------------- ⑩ 轴布局（预览用纯函数）
+local function TestAxisLayout()
+    local x0, x1 = 100, 1100
+    local OPT = { minGap = 56, minSpan = 120 }
+
+    -- 1) 差距大：首尾应该落到两端
+    local p = ActMap.AxisLayout({ 231, 319, 654 }, x0, x1, OPT)
+    check("轴布局：差距大时首尾靠边", math.abs(p[1] - x0) < 1e-6 and math.abs(p[3] - x1) < 1e-6,
+        string.format("%.1f / %.1f", p[1], p[3]))
+    check("轴布局：保序（小者在左）", p[1] < p[2] and p[2] < p[3],
+        string.format("%.1f %.1f %.1f", p[1], p[2], p[3]))
+
+    -- 2) 353/354/355：只差 1~2，必须排开且不能拉到整屏
+    local q = ActMap.AxisLayout({ 353, 354, 355 }, x0, x1, OPT)
+    local d12, d23 = q[2] - q[1], q[3] - q[2]
+    check("轴布局：银币接近时仍然排开", d12 >= 56 - 1e-6 and d23 >= 56 - 1e-6,
+        string.format("%.1f %.1f", d12, d23))
+    check("轴布局：银币接近时不允许横跨整屏", (q[3] - q[1]) < (x1 - x0) * 0.6,
+        string.format("span=%.1f", q[3] - q[1]))
+
+    -- 3) 三张完全相同：不能重叠，也不能越界
+    local r = ActMap.AxisLayout({ 300, 300, 300 }, x0, x1, OPT)
+    check("轴布局：全相同也能分开", r[2] - r[1] >= 56 - 1e-6 and r[3] - r[2] >= 56 - 1e-6,
+        string.format("%.1f %.1f %.1f", r[1], r[2], r[3]))
+    check("轴布局：全相同时不越界", r[1] >= x0 - 1e-6 and r[3] <= x1 + 1e-6,
+        string.format("%.1f ~ %.1f", r[1], r[3]))
+
+    -- 4) 输入乱序也要按值定位（但返回值与输入同序）
+    local s = ActMap.AxisLayout({ 654, 231, 319 }, x0, x1, OPT)
+    check("轴布局：乱序输入按值定位", s[2] < s[3] and s[3] < s[1],
+        string.format("%.1f %.1f %.1f", s[2], s[3], s[1]))
+
+    -- 5) 长度不一：单张、两张都不炸
+    check("轴布局：单张不炸", #ActMap.AxisLayout({ 5 }, x0, x1, OPT) == 1)
+    local two = ActMap.AxisLayout({ 5, 6 }, x0, x1, OPT)
+    check("轴布局：两张也能分开", two[2] - two[1] >= 56 - 1e-6, string.format("%.1f", two[2] - two[1]))
+    check("轴布局：空输入返回空表", #ActMap.AxisLayout({}, x0, x1, OPT) == 0)
+end
+
+-- ---------------------------------------------------------------- 11 跨层回响
+-- 「这张卡后面接谁」：每张卡必须带一条对下一层的明确后果，且不能有任何一张是纯赚。
+-- 判档必须用绝对 risk，不能用组内相对档名（riskLabel 会被 BreakLabelCollapse 改）。
+local function TestNextEcho()
+    -- 1) 四个档各一条，id 不撞
+    local ids = {}
+    for label, id in pairs({ ["轻松"] = "rested", ["常规"] = "steady", ["吃紧"] = "stirred", ["险恶"] = "bloody" }) do
+        local r = ActMap.NEXT_RULES[id]
+        check("回响：" .. label .. " 档有规则", r ~= nil and r.name ~= nil and r.desc ~= nil, id)
+        if r then
+            check("回响：" .. label .. " 档 id 不重复", ids[r.id] == nil, r.id)
+            ids[r.id] = true
+            -- 常规是有意的零影响档，不要求它有代价；其余三档必须动到至少一把尺子
+            if id ~= "steady" then
+                check("回响：" .. label .. " 档有代价或有收益",
+                    r.silverMul ~= 1.00 or r.stepPenalty ~= 0 or r.eliteBonus ~= 0, id)
+            end
+        end
+    end
+
+    -- 2) 常规档必须是零影响（它是基准，动了整张表就歪了）
+    local s = ActMap.NextEffectOf({ risk = 0.0 })
+    check("回响：常规档零影响", s.id == "steady" and s.silverMul == 1.00
+        and s.stepPenalty == 0 and s.eliteBonus == 0, s.id)
+
+    -- 3) 用绝对 risk 判档：故意把 riskLabel 写成组内相对档（模拟 BreakLabelCollapse 之后）
+    local fake = { risk = -0.25, riskLabel = "吃紧", labelRelative = true }
+    check("回响：按绝对 risk 判档，不看组内相对档名",
+        ActMap.NextEffectOf(fake).id == "rested", ActMap.NextEffectOf(fake).id)
+
+    -- 4) 稳定性扫描（2026-12-12 补）：回响只由绝对 risk 决定，
+    --    带上组内相对档名也不能变，并且与卡上已经算好的 next 完全一致。
+    local bad = nil
+    for lv = 1, 20 do
+        for _, c in ipairs(ActMap.RollCards(lv)) do
+            local a = ActMap.NextEffectOf({ risk = c.risk }).id
+            local b = ActMap.NextEffectOf({
+                risk = c.risk, riskLabel = c.riskLabel, labelRelative = c.labelRelative,
+            }).id
+            if a ~= b or a ~= c.next.id then
+                bad = string.format("lv%d(risk=%.3f label=%s rel=%s next=%s)",
+                    lv, c.risk or 0, tostring(c.riskLabel), tostring(c.labelRelative), tostring(c.next.id))
+            end
+        end
+    end
+    check("回响只由绝对 risk 决定（扫 20 关）", bad == nil, bad)
+
+    -- 5) 代价统计：三张卡都落在同一绝对档时，回响会全是「照常」。
+    --    这不是错，但要知道它多常见——否则会以为这个机制一直没生效。
+    local sameTier, totalLv = 0, 0
+    for lv = 1, 20 do
+        local cards = ActMap.RollCards(lv)
+        totalLv = totalLv + 1
+        local l0 = ActMap.RiskLabel(cards[1].risk)
+        local allSame = true
+        for _, c in ipairs(cards) do
+            if ActMap.RiskLabel(c.risk) ~= l0 then allSame = false end
+        end
+        if allSame then sameTier = sameTier + 1 end
+    end
+    print(string.format("[Act] 回响：%d/%d 关的三张卡同一绝对档（那些关的回响会全是「照常」）",
+        sameTier, totalLv))
+    local fake2 = { risk = 0.40, riskLabel = "轻松", labelRelative = true }
+    check("回响：险恶卡不会被相对档名洗成轻松",
+        ActMap.NextEffectOf(fake2).id == "bloody", ActMap.NextEffectOf(fake2).id)
+
+    -- 4) 返回的是新表：改它不污染规则表（否则一次调用就把全局改了）
+    local e = ActMap.NextEffectOf({ risk = 0.2 })
+    local before = ActMap.NEXT_RULES.stirred.silverMul
+    e.silverMul = 99
+    check("回响：返回副本，改它不污染规则表", ActMap.NEXT_RULES.stirred.silverMul == before,
+        ActMap.NEXT_RULES.stirred.silverMul)
+
+    -- 5) 数值都在区间里，且精英最多 +1（不能一口气把下一层变成巢窟）
+    local band = ActMap.INHERIT_BOUNDS
+    local bad = 0
+    for _, id in ipairs({ "rested", "steady", "stirred", "bloody" }) do
+        local inh = ActMap.InheritedOf({ risk = ({ rested = -0.3, steady = 0, stirred = 0.2, bloody = 0.5 })[id] })
+        if inh.silverMul < band.silverMul[1] or inh.silverMul > band.silverMul[2]
+            or inh.eliteBonus > band.eliteBonus[2] or inh.eliteBonus < band.eliteBonus[1]
+            or math.abs(inh.stepPenalty) > band.stepPenalty[2] then
+            bad = bad + 1
+        end
+    end
+    check("回响：四档的传承值都在区间内", bad == 0, bad)
+
+    -- 6) 夹紧真的起作用：手捏一份违规回响（旧存档 / 手调数据），仍然要把它夹回来
+    local clamped = ActMap.InheritOfEffect({ silverMul = 3.0, stepPenalty = 9, eliteBonus = 4 })
+    check("回响：超界的传承值被夹紧",
+        clamped.silverMul <= band.silverMul[2] and math.abs(clamped.stepPenalty) <= band.stepPenalty[2]
+        and clamped.eliteBonus <= band.eliteBonus[2],
+        string.format("%.2f %d %d", clamped.silverMul, clamped.stepPenalty, clamped.eliteBonus))
+    local empty = ActMap.InheritOfEffect(nil)
+    check("回响：空数据退化成零影响",
+        empty.silverMul == 1.00 and empty.stepPenalty == 0 and empty.eliteBonus == 0)
+
+    -- 7) 真抽卡：200 次里每张卡都带 next，且卡面文案能和 risk 对上
+    local N, missing, mismatch, seenIdx = 200, 0, 0, {}
+    for _ = 1, N do
+        local cards = ActMap.RollCards(math.random(1, 20))
+        for _, c in ipairs(cards) do
+            if not c.next or not c.next.id then
+                missing = missing + 1
+            else
+                seenIdx[c.next.id] = true
+                -- 卡面写的后果必须等于「按它现在的 risk 重新算一遍」
+                if c.next.id ~= ActMap.NextEffectOf(c).id then mismatch = mismatch + 1 end
+            end
+        end
+    end
+    check("回响：200 次抽卡每张卡都有 next", missing == 0, missing)
+    check("回响：卡面后果与自身 risk 一致", mismatch == 0, mismatch)
+
+    -- 8) 四档的后果不能重叠：两个名字同一个后果，玩家读不出区别
+    local sig, dup = {}, 0
+    for _, id in ipairs({ "rested", "steady", "stirred", "bloody" }) do
+        local r = ActMap.NEXT_RULES[id]
+        local key = string.format("%.2f/%d/%d", r.silverMul, r.stepPenalty, r.eliteBonus)
+        if sig[key] then dup = dup + 1 end
+        sig[key] = id
+    end
+    check("回响：四档后果互不重叠", dup == 0, dup)
+
+    -- 9) 文案能直接用：一行、带箭头、不为空
+    local line = ActMap.NextEffectLine({ risk = 0.2 })
+    check("回响：卡面文案成形", type(line) == "string" and #line > 8 and line:find("→", 1, true) == 1
+        and not line:find("nil", 1, true), line)
+
+    -- 10) 观测：200 次抽卡里四档是否都能出（出不了说明阀值和实际 risk 分布脱节了）
+    print(string.format("[Act] 回响档位分布（200 次抽卡）：轻松 %s / 常规 %s / 吃紧 %s / 险恶 %s",
+        seenIdx.rested and "有" or "无", seenIdx.steady and "有" or "无",
+        seenIdx.stirred and "有" or "无", seenIdx.bloody and "有" or "无"))
+    check("回响：至少常见三档都出现过",
+        (seenIdx.rested and 1 or 0) + (seenIdx.steady and 1 or 0) + (seenIdx.stirred and 1 or 0) >= 3)
+end
+
 -- ---------------------------------------------------------------- 入口
 -- 引擎里跑的时候日志是逐行落盘的，加一组进度标记，卡住时能一眼看出是哪组
+-- ---------------------------------------------------------------- 跳层机遇（effects.nextElite）
+-- 机遇系统第一次能改「下一层」。这里只测通道与上限：真正的消费方是 Run（还没接）。
+local function TestNextOpportunity()
+    local ctx = Opportunity.MakeContext({ level = 8, state = { silver = 100, hp = 100, maxHp = 100 } })
+
+    local _, ok, eff = Opportunity.ApplySpec(ctx, { cost = { nextElite = 1 } })
+    check("代价里的 nextElite 能落进 effects", ok and eff.nextElite == 1, eff and tostring(eff.nextElite))
+
+    local _, ok2, eff2 = Opportunity.ApplySpec(ctx, { gain = { nextElite = 1, silver = 10 } })
+    check("收益里的 nextElite 也能落进 effects", ok2 and eff2.nextElite == 1, eff2 and tostring(eff2.nextElite))
+
+    -- 上限：只有不期而遇能改下一层，且一次最多 +1
+    check("村落不允许改下一层", not Opportunity.WithinCap("village", { nextElite = 1 }))
+    check("不期而遇可改下一层 1 档", (Opportunity.WithinCap("encounter", { nextElite = 1 })))
+    check("不期而遇不能一次改 2 档", not Opportunity.WithinCap("encounter", { nextElite = 2 }))
+    check("代价侧也不能超过 1 档", not Opportunity.WithinCap("encounter", nil, { nextElite = 2 }))
+
+    -- 真条目：e_torch 的「拔走火把」必须同时过 CAP 与代价位
+    local torch = Opportunity.DefByID("e_torch")
+    check("e_torch 存在", torch ~= nil)
+    if torch then
+        local opt = torch.options[1]
+        check("e_torch 用代价位写 nextElite", opt.cost ~= nil and opt.cost.nextElite == 1)
+        local pass, reason = Opportunity.WithinCap(torch.kind, opt.gain, opt.cost)
+        check("e_torch 在预算内", pass, reason)
+    end
+end
+
+-- ---------------------------------------------------------------- 抽取体检（2026-12-13）
+-- 目的：31 条里有没有「几乎抽不到」或「过于频繁」的条目。
+-- 不算新功能，只把分布打印出来 + 两条护栏；权重一个都不改（改权重是数值决定，要用户拍板）。
+local function TestDrawHealth()
+    -- 固定种子的 LCG：每次跑出来同一批数字，报告可复现
+    local seed = 20261213
+    local function rnd()
+        seed = (1103515245 * seed + 12345) % 2147483648
+        return seed / 2147483648
+    end
+
+    local N = 2000
+    local counts, beatLeak = {}, nil
+
+    local ctx = Opportunity.MakeContext({
+        level = 20, rand = rnd, state = { silver = 100, hp = 80, maxHp = 100 },
+    })
+    for _ = 1, N do
+        local off = Opportunity.Offer(ctx, "encounter")
+        if off then
+            counts[off.id] = (counts[off.id] or 0) + 1
+            if off.beat then beatLeak = off.id end
+        end
+    end
+
+    -- 理论份额：同样条件（lv20）下的 weight 占比
+    local total, usable = 0, {}
+    for _, d in ipairs(Opportunity.ByKind.encounter or {}) do
+        if not d.beatOnly and (d.minLevel or 1) <= 20 then
+            usable[#usable + 1] = d
+            total = total + (d.weight or 1)
+        end
+    end
+
+    local worst, worstId = 0, nil
+    for _, d in ipairs(usable) do
+        local exp = (d.weight or 1) / total * N
+        local got = counts[d.id] or 0
+        local dev = (got - exp) / exp
+        if math.abs(dev) > math.abs(worst) then worst, worstId = dev, d.id end
+        print(string.format("[Act] 体检 %-11s w=%-3d 预期 %6.1f 实际 %4d 偏差 %+5.1f%%",
+            d.id, d.weight or 1, exp, got, dev * 100))
+    end
+
+    check("体检：随机抽取不会放出节拍条目", beatLeak == nil, beatLeak)
+    local missing = nil
+    for _, d in ipairs(usable) do
+        if (counts[d.id] or 0) == 0 then missing = d.id end
+    end
+    check("体检：lv20 每条至少出现一次", missing == nil, missing)
+    check("体检：最大偏差不超过 30%（样本 2000）", math.abs(worst) <= 0.30,
+        string.format("%s %+.1f%%", tostring(worstId), worst * 100))
+
+    -- 村落与得偿所愿也扫一遍（它们不走地图节点，但同样是抽取）
+    for _, kind in ipairs({ "village", "wish" }) do
+        local seen, n = {}, 0
+        local c2 = Opportunity.MakeContext({
+            level = 20, rand = rnd, state = { silver = 100, hp = 80, maxHp = 100 },
+        })
+        for _ = 1, N do
+            local off = Opportunity.Offer(c2, kind)
+            if off then seen[off.id] = (seen[off.id] or 0) + 1; n = n + 1 end
+        end
+        local un, cnt = nil, 0
+        local pool = Opportunity.ByKind[kind] or {}
+        for _, d in ipairs(pool) do
+            -- 带 cond 的条目是条件触发的（例：v_heal 只在血量 ≤70% 才出），
+            -- 当前 ctx 不满足就不出——不算缺陷，不参与「每条至少出现一次」
+            if not d.beatOnly and not d.cond and (d.minLevel or 1) <= 20 then
+                cnt = cnt + 1
+                if not seen[d.id] then un = d.id end
+            end
+        end
+        check(string.format("体检：%s 每条无条件的至少出现一次（共 %d 条）", kind, cnt), un == nil, un)
+        check(string.format("体检：%s 每次都能抽到条目", kind), n == N, tostring(n))
+    end
+
+    -- 前期可用条目数：数字低不低，看每层能用几条（太少就是「前四层只能反复碰到同样两张」）
+    local parts = {}
+    for lv = 1, 20 do
+        local ne, nv = 0, 0
+        for _, d in ipairs(Opportunity.ByKind.encounter or {}) do
+            if not d.beatOnly and (d.minLevel or 1) <= lv then ne = ne + 1 end
+        end
+        for _, d in ipairs(Opportunity.ByKind.village or {}) do
+            if (d.minLevel or 1) <= lv then nv = nv + 1 end
+        end
+        parts[#parts + 1] = string.format("%d:%d/%d", lv, ne, nv)
+    end
+    print("[Act] 可用条目（层:不适而遇/村落） " .. table.concat(parts, "  "))
+end
+
+-- ---------------------------------------------------------------- 机遇偏向（层卡 → 本层池子，2026-12-14）
+-- 只测三件事：无 bias 时分布不变、有 bias 时「有代价的条目」占比上升、
+-- 且偏向后**没有条目被压死**（每条仍会出现）。
+local function TestBias()
+    local function draw(n, bias)
+        local seed = 777
+        local function rnd()
+            seed = (1103515245 * seed + 12345) % 2147483648
+            return seed / 2147483648
+        end
+        local ctx = Opportunity.MakeContext({
+            level = 20, rand = rnd, bias = bias,
+            state = { silver = 100, hp = 80, maxHp = 100 },
+        })
+        local severe, mild, total = 0, 0, 0
+        local seen = {}
+        for _ = 1, n do
+            local off = Opportunity.Offer(ctx, "encounter")
+            if off then
+                total = total + 1
+                seen[off.id] = true
+                local d = Opportunity.DefByID(off.id)
+                if d and Opportunity.IsSevereEntry(d) then severe = severe + 1 else mild = mild + 1 end
+            end
+        end
+        return severe / total, seen
+    end
+
+    local baseSevere = draw(2000, nil)
+    local stirredSevere = draw(2000, Opportunity.BiasOfTier("吃紧"))
+    local restedSevere = draw(2000, Opportunity.BiasOfTier("轻松"))
+
+    check("偏向：常规档不给 bias", Opportunity.BiasOfTier("常规") == nil)
+    check("偏向：险恶比吃紧更偏",
+        Opportunity.BiasOfTier("险恶").severe > Opportunity.BiasOfTier("吃紧").severe)
+    check(string.format("偏向：吃紧档「重口条目」占比上升（%0.1f%% → %0.1f%%）",
+        baseSevere * 100, stirredSevere * 100), stirredSevere - baseSevere >= 0.05)
+    check(string.format("偏向：轻松档「重口条目」占比下降（%0.1f%% → %0.1f%%）",
+        baseSevere * 100, restedSevere * 100), baseSevere - restedSevere >= 0.05)
+
+    -- 偏向后仍然每条都能出现（不能把「温和」的那半边压死）
+    local _, seenStirred = draw(2000, Opportunity.BiasOfTier("吃紧"))
+    local missing = nil
+    for _, d in ipairs(Opportunity.ByKind.encounter or {}) do
+        if not d.beatOnly and not d.cond and (d.minLevel or 1) <= 20 and not seenStirred[d.id] then
+            missing = d.id
+        end
+    end
+    check("偏向：吃紧档下仍无条目被压死", missing == nil, missing)
+end
+
+-- ---------------------------------------------------------------- 双向链路（2026-12-15）
+-- 两个方向必须共用同一把尺（绝对风险档）：
+--   向下：卡 → 下一层的回响（银币倍率 / 倍率 / 精英房）
+--   向内：卡 → 本层的机遇池偏向（重口条目权重）
+-- 这里只断言「两边对同一张卡永远说一致的话」，不重新实现任何规则。
+local function TestTwoWayLink()
+    local riskOf = { ["轻松"] = -0.30, ["常规"] = 0.00, ["吃紧"] = 0.20, ["险恶"] = 0.40 }
+    local nextOf = { ["轻松"] = "rested", ["常规"] = "steady", ["吃紧"] = "stirred", ["险恶"] = "bloody" }
+
+    for _, label in ipairs({ "轻松", "常规", "吃紧", "险恶" }) do
+        local risk = riskOf[label]
+        local nx = ActMap.NextEffectOf({ risk = risk })
+        local bias = Opportunity.BiasOfTier(ActMap.RiskLabel(risk))
+        check("双向：" .. label .. " 对应回响正确", nx.id == nextOf[label], nx.id)
+        if label == "常规" then
+            check("双向：常规档两边都不动", bias == nil and nx.eliteBonus == 0 and nx.silverMul == 1.00)
+        else
+            local severe = bias and bias.severe or 1
+            local harsher = (label == "吃紧" or label == "险恶")
+            check("双向：" .. label .. " 两个方向同向",
+                (harsher and severe > 1 and nx.eliteBonus >= 1)
+                or (not harsher and severe < 1 and nx.silverMul < 1.00),
+                string.format("severe=%.2f elite=%s mul=%.2f", severe, tostring(nx.eliteBonus), nx.silverMul))
+        end
+    end
+
+    -- 扫 20 关的真实卡：每张卡的 bias 与 next 必须同时存在，且方向不打架
+    local clash = nil
+    for lv = 1, 20 do
+        for _, c in ipairs(ActMap.RollCards(lv)) do
+            local label = ActMap.RiskLabel(c.risk or 0)
+            local bias = Opportunity.BiasOfTier(label)
+            local nx = c.next
+            if not nx then clash = string.format("lv%d %s 无 next", lv, tostring(c.id)) end
+            if bias and nx then
+                local harsher = (label == "吃紧" or label == "险恶")
+                if harsher and nx.eliteBonus < 1 then clash = string.format("lv%d %s 偏向更重但下一层没变重", lv, tostring(c.id)) end
+                if label == "轻松" and nx.silverMul >= 1 then clash = string.format("lv%d %s 偏向更轻但下一层没变轻", lv, tostring(c.id)) end
+            end
+        end
+    end
+    check("双向：20 关扫描无冲突（同档两边同向）", clash == nil, clash)
+end
+
 local GROUPS = {
     { "幕结构", TestActs },
     { "层卡", TestCards },
@@ -591,6 +1159,13 @@ local GROUPS = {
     { "抽取分布", TestOffers },
     { "结算", TestResolve },
     { "村落掉落", TestVillageDrop },
+    { "记账人节拍", TestBeat },
+    { "轴布局", TestAxisLayout },
+    { "跨层回响", TestNextEcho },
+    { "跳层机遇", TestNextOpportunity },
+    { "抽取体检", TestDrawHealth },
+    { "机遇偏向", TestBias },
+    { "双向链路", TestTwoWayLink },
 }
 
 function Start()

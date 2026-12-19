@@ -19,10 +19,15 @@ function main() {
     const font = fontkit.openSync(FONT);
     const dir = path.join(ROOT, "scripts");
     const chars = new Set();
-    for (const f of fs.readdirSync(dir)) {
-        if (!f.endsWith(".lua")) continue;
-        for (const ch of fs.readFileSync(path.join(dir, f), "utf8")) chars.add(ch);
-    }
+    const walk = (d) => {
+        for (const f of fs.readdirSync(d)) {
+            const full = path.join(d, f);
+            if (fs.statSync(full).isDirectory()) { walk(full); continue; }
+            if (!f.endsWith(".lua")) continue;
+            for (const ch of fs.readFileSync(full, "utf8")) chars.add(ch);
+        }
+    };
+    walk(dir);
     const missing = [];
     for (const ch of chars) {
         const cp = ch.codePointAt(0);

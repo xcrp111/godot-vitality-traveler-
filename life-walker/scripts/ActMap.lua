@@ -201,6 +201,108 @@ function ActMap.RiskLabel(risk)
     return "险恶"
 end
 
+-- ---------------------------------------------------------------- 跨层回响
+-- 「这张卡后面接谁」原先是空的：20 关是一条直线，选哪张卡，下一关都还是第 N+1 关，
+-- 三张卡在拓扑上没有差别，能比的只剩数字。这一步不造分叉（那要动 Run.lua 和存档结构），
+-- 只补最轻的一层：每张卡挂一条「对下一层的影响」，选卡时就能看见后果。
+--
+-- 判档一律用绝对 risk（重新调 RiskLabel），不用 card.riskLabel ——
+-- 后者会被 BreakLabelCollapse 改成组内相对档名，拿它当条件，同一张卡在不同三张里
+-- 会给出不同的后果，玩家就没法建立预期。
+--
+-- 每一档都同时有得有失（难度 / 血尘 / 房间构成三把尺子各动一把），
+-- 免得任何一张卡在三选一里变成「永远该选」——那是帕累托消解刚修掉的老毛病。
+ActMap.NEXT_RULES = {
+    rested = {
+        id = "rested", name = "歇够了", silverMul = 0.90, stepPenalty = -1, eliteBonus = 0,
+        short = "倍率 -1 档、血尘 ×0.90",
+        desc = "下一层房间倍率 -1 档，血尘 ×0.90",
+    },
+    steady = {
+        id = "steady", name = "照常", silverMul = 1.00, stepPenalty = 0, eliteBonus = 0,
+        short = "无额外影响",
+        desc = "下一层无额外影响",
+    },
+    stirred = {
+        id = "stirred", name = "惊动巢穴", silverMul = 1.10, stepPenalty = 0, eliteBonus = 1,
+        short = "精英 +1、血尘 ×1.10",
+        desc = "下一层多一间精英房，血尘 ×1.10",
+    },
+    bloody = {
+        id = "bloody", name = "血债", silverMul = 1.15, stepPenalty = 1, eliteBonus = 1,
+        short = "精英 +1、倍率 +1、血尘 ×1.15",
+        desc = "下一层多一间精英房、房间倍率 +1 档，血尘 ×1.15",
+    },
+}
+
+-- 绝对档名 → 回响（阈值仍然只写在 RiskLabel 里，这里不重复一遍）
+local NEXT_OF_LABEL = {
+    ["轻松"] = "rested",
+    ["常规"] = "steady",
+    ["吃紧"] = "stirred",
+    ["险恶"] = "bloody",
+}
+
+--- 这张卡会给下一层留下什么。纯函数，返回新表（调用方改它不会污染规则表）。
+---@param card table|nil 需要 card.risk
+---@return table effect { id, name, desc, silverMul, stepPenalty, eliteBonus }
+function ActMap.NextEffectOf(card)
+    local risk = (card and card.risk) or 0
+    -- 判档只有一处真相：绝对 risk。
+    -- 2026-12-12 复查：之前加过的「退回 card.riskLabel」是错的（会把组内相对档名当绝对档用），已收回。
+    -- 卡面标签与回响看似矛盾是显示层问题，在 Screens.DrawPickCard 里修。
+    local id = NEXT_OF_LABEL[ActMap.RiskLabel(risk)] or "steady"
+    local r = ActMap.NEXT_RULES[id]
+    return {
+        id = r.id, name = r.name, desc = r.desc, short = r.short,
+        silverMul = r.silverMul, stepPenalty = r.stepPenalty, eliteBonus = r.eliteBonus,
+    }
+end
+
+-- 拿到下一层去用的那一份：只有这三把尺子，且都夹在安全区间里。
+-- 真流程接进来时（Run.lua），下一层的生成/结算只需要读这个，不用碰卡片本身。
+ActMap.INHERIT_BOUNDS = { silverMul = { 0.90, 1.15 }, stepPenalty = { -2, 2 }, eliteBonus = { 0, 1 } }
+
+local function ClampTo(v, lo, hi)
+    if v < lo then return lo end
+    if v > hi then return hi end
+    return v
+end
+
+--- 把任意一份回响夹到安全区间（旧存档 / 手调数据也走这里）
+---@param e table|nil { silverMul, stepPenalty, eliteBonus, from, name }
+---@return table inherited
+function ActMap.InheritOfEffect(e)
+    e = e or {}
+    local b = ActMap.INHERIT_BOUNDS
+    return {
+        from = e.from or e.id or "steady",
+        name = e.name or "照常",
+        silverMul = ClampTo(e.silverMul or 1.00, b.silverMul[1], b.silverMul[2]),
+        stepPenalty = ClampTo(e.stepPenalty or 0, b.stepPenalty[1], b.stepPenalty[2]),
+        eliteBonus = ClampTo(e.eliteBonus or 0, b.eliteBonus[1], b.eliteBonus[2]),
+    }
+end
+
+---@param card table|nil
+---@return table inherited { from, name, silverMul, stepPenalty, eliteBonus }
+function ActMap.InheritedOf(card)
+    return ActMap.InheritOfEffect(ActMap.NextEffectOf(card))
+end
+
+--- 卡面上那一行："→ 惊动巢穴：下一层多一间精英房，血尘 ×1.10"
+---@return string
+function ActMap.NextEffectLine(card)
+    local e = ActMap.NextEffectOf(card)
+    return string.format("→ %s：%s", e.name, e.desc)
+end
+
+--- 卡面窄栏用的短句（不带「下一层」前缀，前缀由视图画）
+---@return string
+function ActMap.NextEffectShort(card)
+    return ActMap.NextEffectOf(card).short
+end
+
 -- ---------------------------------------------------------------- 网格工具
 local function CloneGrid(grid)
     local out = {}
@@ -398,6 +500,60 @@ end
 --   · 至少一张 risk <= 0（给一条不冒险的路）
 --   · 每张卡的 risk 在 [-0.45, +0.45]
 --   · 每张卡都通过 Config.CheckMap
+-- ---------------------------------------------------------------- 轴布局（层卡预览用）
+-- 把一组数值排到一根横轴上，输出每个值的 x 坐标（返回值与输入同序）。
+-- 三条规则：
+--   ① 保序：值小的靠左
+--   ② 保底间距：相邻两点至少 minGap（否则 353/354/355 这种会叠在一起）
+--   ③ 保底跨度：两值差 1 时不能被放大成整屏宽——跨度至少按 minSpan 算
+-- dev/DevActMap.lua 对这个函数有断言。
+---@param values number[]
+---@param x0 number
+---@param x1 number
+---@param opts table|nil  { minGap, minSpan }
+---@return number[] pos
+function ActMap.AxisLayout(values, x0, x1, opts)
+    opts = opts or {}
+    local minGap = opts.minGap or 56
+    local minSpan = opts.minSpan or 120
+    local n = #values
+    local pos = {}
+    if n == 0 then return pos end
+
+    local lo, hi = values[1], values[1]
+    for i = 2, n do
+        if values[i] < lo then lo = values[i] end
+        if values[i] > hi then hi = values[i] end
+    end
+    local spanEff = math.max(hi - lo, minSpan)
+
+    local order = {}
+    for i = 1, n do order[i] = i end
+    table.sort(order, function(a, b)
+        if values[a] == values[b] then return a < b end
+        return values[a] < values[b]
+    end)
+
+    local xs = {}
+    for k, i in ipairs(order) do
+        xs[k] = x0 + (values[i] - lo) / spanEff * (x1 - x0)
+    end
+    for k = 2, n do
+        if xs[k] < xs[k - 1] + minGap then xs[k] = xs[k - 1] + minGap end
+    end
+    local over = xs[n] - x1
+    if over > 0 then
+        for k = 1, n do xs[k] = xs[k] - over end
+    end
+    if xs[1] < x0 then
+        local d = x0 - xs[1]
+        for k = 1, n do xs[k] = xs[k] + d end
+    end
+
+    for k, i in ipairs(order) do pos[i] = xs[k] end
+    return pos
+end
+
 -- ---------------------------------------------------------------- 三张卡的整体修复
 -- 支配卡：一张卡既更难（或同难度）、又给得更少。这种卡在三选一里永远没有选它的理由，
 -- 玩家只是多了一个废选项。实测（2026-11-11）200 次抽卡里有 55 次（27.5%）存在这种卡。
@@ -645,6 +801,10 @@ function ActMap.RollCards(level, opts)
     ActMap.RepairPareto(cards, level)
     ActMap.AssignSilverTiers(cards)
     ActMap.BreakLabelCollapse(cards)
+
+    -- 跨层回响必须放在所有修复之后：RepairPareto 会换房间、改 risk，
+    -- 早算的话卡面写的「下一层」和玩家真正选到的那张对不上。
+    for _, c in ipairs(cards) do c.next = ActMap.NextEffectOf(c) end
     return cards
 end
 
@@ -896,7 +1056,7 @@ function ActMap.ActEndReward(level)
     return {
         actId = act.id, actName = act.name,
         gold = act.reward.gold, exp = act.reward.exp,
-        text = string.format("「%s」幕完成：+%d 金币、+%d 可分配经验。", act.name, act.reward.gold, act.reward.exp),
+        text = string.format("「%s」幕完成：+%d 生息、+%d 可分配经验。", act.name, act.reward.gold, act.reward.exp),
     }
 end
 

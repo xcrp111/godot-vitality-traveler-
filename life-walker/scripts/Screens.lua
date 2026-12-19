@@ -48,14 +48,27 @@ function Screens.DrawMap()
         S.statusPanel = S.statusPanel or { page = 1, detail = nil }
     end, { fontSize = 14 })
 
+    -- ④ 本层继承的回响（来自上一层选的那张卡）：把因果链写在脸上。
+    -- 只写非「照常」的档——照常是零影响，写了反而多余。
+    if run.inherit and run.inherit.id ~= "steady" then
+        local inh = run.inherit
+        local txt = string.format("上一层：%s → %s", inh.name or "", inh.desc or inh.short or "")
+        -- 框宽按字数算：#txt 在 Lua 里是字节数，直接乘会宽出三倍
+        local chars = select(2, txt:gsub("[^\128-\191]", ""))
+        local pw = 30 + chars * 15
+        if pw > 860 then pw = 860 end
+        UI.Panel(64, 108, pw, 26, 13, { 44, 38, 60, 255 }, S.col.line, 1)
+        UI.Text(78, 113, 14, txt, { 214, 207, 232, 255 })
+    end
+
     local rows = run.rows or 4
     local cols = run.cols or 4
     -- 房间少的时候把格子放大，别让地图缩成一团
     local cell, gap, y0
     if cols >= 4 then
-        cell, gap, y0 = 120, 16, 140
+        cell, gap, y0 = 120, 16, 162
     else
-        cell, gap, y0 = 140, 18, 168
+        cell, gap, y0 = 140, 18, 190
     end
     local x0 = (Config.DESIGN_W - (cols * cell + (cols - 1) * gap)) / 2
 
@@ -453,5 +466,6 @@ function Screens.DrawGameOver()
         Run.ReturnToMenu()
     end, { fontSize = 22, fill = { 52, 34, 38, 255 }, stroke = { 120, 60, 66, 255 } })
 end
+
 
 return Screens

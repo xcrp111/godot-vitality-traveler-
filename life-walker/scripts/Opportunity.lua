@@ -8,7 +8,7 @@
 --   1 单位 = 一次标准战斗房 ≈ 12 血尘 + 1 次三选一
 --   1% 最大生命 ≈ 0.36 血尘        （小药 12 血尘/33%，大药 24 血尘/66%）
 --   1 个强化品质档 ≈ 22 血尘        （白 24 / 蓝 40 / 紫 64 / 金 115）
---   局外 1 金币 ≈ 1 经验            （12000 步 = 533 金币 + 533 经验）
+--   局外 1 生息 ≈ 1 经验            （12000 步 = 533 生息 + 533 经验）
 --
 -- ---------------------------------------------------------------- 地图上只放两个节点
 -- 原来四种机遇房（村 / 遇 / 愿 / 机）挤在 4×4 的地图上太占格子，也把「选择」稀释了。
@@ -54,19 +54,19 @@ Opportunity.MAP_KIND_SET = { encounter = true, wish = true }
 Opportunity.CAP = {
     village = {
         silver = 20, buff = 0, gold = 20, exp = 10,
-        healPct = 0.25, shieldPct = 0.30, item = 1, intel = 1,
+        healPct = 0.25, shieldPct = 0.30, item = 1, intel = 1, nextElite = 0,
     },
     encounter = {
         silver = 50, buff = 1, gold = 25, exp = 15,
-        healPct = 0.45, shieldPct = 0.30, item = 1, intel = 1,
+        healPct = 0.45, shieldPct = 0.30, item = 1, intel = 1, nextElite = 1,
     },
     wish = {
         silver = 40, buff = 1, gold = 30, exp = 30,
-        healPct = 0.50, shieldPct = 0.30, item = 1, intel = 0,
+        healPct = 0.50, shieldPct = 0.30, item = 1, intel = 0, nextElite = 0,
     },
     chance = {
         silver = 60, buff = 1, gold = 30, exp = 20,
-        healPct = 0.35, shieldPct = 0.30, item = 1, intel = 0,
+        healPct = 0.35, shieldPct = 0.30, item = 1, intel = 0, nextElite = 0,
     },
 }
 
@@ -76,6 +76,8 @@ Opportunity.CAP_COST = {
     hpPct = 0.35,
     item = 1,
     stepRisk = 1,
+    -- 跳层代价：单次最多把下一层的精英数推 +1（与 ActMap.NEXT_RULES 的 eliteBonus 同一把尺子）
+    nextElite = 1,
 }
 
 -- 命运岔口的「大凶」地板：生命低于这个比例时，大凶自动降级成小凶
@@ -87,7 +89,7 @@ Opportunity.CHANCE_MIN_LEVEL = 6
 
 -- ---------------------------------------------------------------- 机遇池
 -- 每条：{ id, kind, weight, minLevel?, cond?, title, text, options = { {label, desc?, cost?, gain?, minLevel?, enabled?} } }
---   cost / gain 的字段：silver 血尘、gold 局外金币、exp 局外经验、healPct 回血、
+--   cost / gain 的字段：silver 血尘、gold 局外生息、exp 局外经验、healPct 回血、
 --   hpPct 按最大生命扣血、shieldPct 按护盾上限加盾、buff 品质（"white"/"blue"/"purple"/"gold"）、
 --   item 道具数、intel 揭示地图、reroll 免费重随次数、stepRisk 本层后续强度 +1 档
 Opportunity.DEFS = {
@@ -191,19 +193,24 @@ Opportunity.DEFS = {
             },
         },
     },
+    -- ★ 记账人 · 第一次（节拍 1/4，第 ~10% 层必现，不进随机池）
+    -- 三条相遇（e_peddler / e_toll / e_debt）是同一个人，靠 ctx.state.marks.jizhang 串起来。
+    -- 数值一个字没改：60→紫、40→金、70→金，只是文案里的人认识你。
     {
-        id = "e_peddler", kind = "encounter", weight = 16, minLevel = 3,
+        id = "e_peddler", kind = "encounter", weight = 16, minLevel = 3, beatOnly = true,
         title = "半张脸的商人",
-        text = "他把货摊开在路灯下，价签是用血写的。",
+        text = "他把货摊开在路灯下，价签是用血写的。能看清他脸的人不多——右边那半张，一直在暗处。",
         options = {
             {
                 label = "付 60 血尘", desc = "换一个保底紫色的强化",
                 cost = { silver = 60 }, gain = { buff = "purple" },
                 enabled = function(ctx) return ctx.state.silver >= 60 end,
+                mark = { key = "jizhang", value = "paid" },
             },
             {
                 label = "只要他递来的碎银", desc = "+12 血尘",
                 gain = { silver = 12 },
+                mark = { key = "jizhang", value = "refused" },
             },
         },
     },
@@ -239,19 +246,33 @@ Opportunity.DEFS = {
             },
         },
     },
+    -- ★ 记账人 · 第三次（节拍 3/4，第 ~55% 层必现）：摊牌
+    -- 那句「可你没来过这」本来就是「有人一直记着你」的钩子，现在它真的指向前两次。
     {
-        id = "e_debt", kind = "encounter", weight = 12, minLevel = 4,
+        id = "e_debt", kind = "encounter", weight = 12, minLevel = 4, beatOnly = true,
         title = "写着你名字的欠条",
-        text = "借据上的笔迹和你一模一样，可你没来过这。",
+        text = function(ctx)
+            local m = Opportunity.MarkGet(ctx, "jizhang")
+            if m == "paid" then
+                return "借据上的笔迹和你一模一样，可你没来过这。记数的那一行已经划掉了——是他替你划的。"
+            elseif m == "refused" then
+                return "借据上的笔迹和你一模一样，可你没来过这。底下多了一行小字：「利息按他自己的规矩算」。"
+            elseif m == "cheated" then
+                return "借据上的笔迹和你一模一样，可你没来过这。纸角是裂的——你撕过一张，这是第二张。"
+            end
+            return "借据上的笔迹和你一模一样，可你没来过这。"
+        end,
         options = {
             {
                 label = "还债", desc = "付 70 血尘，换一个金色强化",
                 cost = { silver = 70 }, gain = { buff = "gold" },
                 enabled = function(ctx) return ctx.state.silver >= 70 end,
+                mark = { key = "jizhang", value = "paid" },
             },
             {
                 label = "撕掉它", desc = "+10 血尘",
                 gain = { silver = 10 },
+                mark = { key = "jizhang", value = "cheated" },
             },
         },
     },
@@ -259,20 +280,34 @@ Opportunity.DEFS = {
     -- 2026-11-11 补的几条：把「扣血尘」当成真正的代价来用。
     -- 原来不期而遇的代价只有扣血 / 交道具 / 本层变难，血尘只是收益，从不心疼。
     -- 现在玩家可以主动亏钱换强化或保命，「钱该花在哪」才成了一个决策。
+    -- ★ 记账人 · 第二次（节拍 2/4，第 24%~40% 层之间随机一次必现）
+    -- 价钱没变（还是 40），变的是他记不记得你。
     {
-        id = "e_toll", kind = "encounter", weight = 12, minLevel = 5,
-        title = "收路钱的",
-        text = "两个人和一根横杆，价钱写在木板上，风吹得它一晃一晃。",
+        id = "e_toll", kind = "encounter", weight = 12, minLevel = 5, beatOnly = true,
+        title = "还是那根横杆",
+        text = function(ctx)
+            local m = Opportunity.MarkGet(ctx, "jizhang")
+            if m == "paid" then
+                return "横杆放了下来。他认出你了，冲你点了下头，价目牌没换——还是上次那个数。"
+            elseif m == "refused" then
+                return "横杆放了下来。他认出你了，把价目牌翻了个面，背面还有一行小字。"
+            elseif m == "cheated" then
+                return "横杆还立着。他没抬头，只是把凳子往路中间挪了半尺。"
+            end
+            return "两个人和一根横杆，价钱写在木板上，风吹得它一晃一晃。"
+        end,
         options = {
             {
                 label = "交 40 血尘", desc = "买个平安，换一个金色强化",
                 cost = { silver = 40 }, gain = { buff = "gold" },
                 enabled = function(ctx) return ctx.state.silver >= 40 end,
+                mark = { key = "jizhang", value = "paid" },
             },
             {
                 label = "硬闯过去", desc = "+15 血尘，但失去 20% 生命",
                 gain = { silver = 15 }, cost = { hpPct = 0.20 },
                 enabled = function(ctx) return ctx.state.hp > ctx.state.maxHp * 0.35 end,
+                mark = { key = "jizhang", value = "refused" },
             },
         },
     },
@@ -403,7 +438,273 @@ Opportunity.DEFS = {
             { id = "great_good", p = 0.20, label = "大吉", gain = { silver = 60 }, bonusBuffChance = 0.30, bonusBuff = "purple" },
         },
     },
+
+    -- ============================================================ 2026-12-06 扩池（22 → 26）
+    -- 只加新条目，前面 22 条的数值与文案一个字没动。
+
+    -- 村落第 9 条：村落本来就只能「白拿」，所以这里的两条都在「拿了什么」上分，不在「付不付」上分。
+    {
+        id = "v_spring", kind = "village", weight = 14, minLevel = 1,
+        title = "石头缝里的水",
+        text = "水是温的，从石缝里一点点渗出来，没人知道它从哪儿来。",
+        options = {
+            { label = "捧起来喝", desc = "现在就用掉：回复 18% 生命", gain = { healPct = 0.18 } },
+            { label = "灌满水囊", desc = "留给后面：+15% 护盾", gain = { shieldPct = 0.15 } },
+        },
+    },
+
+    -- 不期而遇第 12、13 条。两条都把「代价」写成代价而不是数字：
+    -- 一条用本层难度换钱（stepRisk），一条用血换局外钱（hpPct），都不跟前 11 条重复。
+    {
+        id = "e_fog", kind = "encounter", weight = 10, minLevel = 2,
+        title = "雾里的近道",
+        text = "雾从两侧同时漫上来。左边的路更短，雪面上没有一个脚印。",
+        options = {
+            {
+                label = "摸黑走左边", desc = "本层后面会更凶：+35 血尘",
+                cost = { stepRisk = 1 }, gain = { silver = 35 },
+            },
+            {
+                label = "顺着脚印绕远", desc = "多走半里，喘匀了：回血 10%、+6 经验",
+                gain = { healPct = 0.10, exp = 6 },
+            },
+        },
+    },
+
+    {
+        id = "e_bones", kind = "encounter", weight = 10, minLevel = 5,
+        title = "三根骨箸",
+        text = "老头把三根骨箸摊在布上；布角压着一张小纸条，数字是记账人的字。",
+        options = {
+            {
+                label = "押一把", desc = "掷一次骨箸（期望约 +17 血尘，赔也只赔 18）",
+                rollId = "c_omen", minLevel = Opportunity.CHANCE_MIN_LEVEL,
+            },
+            { label = "只问不押", desc = "+12 血尘", gain = { silver = 12 } },
+        },
+    },
+
+    -- 命运牌桌第 3 张（不新增入口，挂在上面 e_bones 的「押一把」上）：
+    -- 期望 = 0.3×60 + 0.4×10 - 0.3×18 = +16.6，落在测试要求的 15~25 内；
+    -- 比「命运岔口」(≈+16.25) 略高但赔得少（18 对 25），定位是「新手也敢按」的那张。
+    {
+        id = "c_omen", kind = "chance", weight = 100, minLevel = Opportunity.CHANCE_MIN_LEVEL,
+        title = "骨箸",
+        text = "三根骨箸落在布上，两长一短。",
+        roll = {
+            { id = "all_up", p = 0.30, label = "三面朝天", gain = { silver = 60 } },
+            { id = "two_up", p = 0.40, label = "两面朝天", gain = { silver = 10 } },
+            { id = "all_down", p = 0.30, label = "三面朝地", cost = { silver = 18 } },
+        },
+    },
+
+    -- ============================================================ 2026-12-08 再扩（26 → 30）
+    -- 仍然只加新条目。这一批刻意错开形状：
+    --   村落只能白拿 → 两个选项都是「拿什么」，不是「付不付」
+    --   不期而遇：付血尘换情报 / 付血换钱 / 付血换盾 / 风险换钱，四条四种代价
+    {
+        id = "v_grave", kind = "village", weight = 10, minLevel = 3,
+        title = "路边的坟",
+        text = "土是新翻的，碑上没有名字，只用人用炭在上面画了个圈。",
+        options = {
+            { label = "跪下来拜", desc = "心里安稳些：回复 25% 生命", gain = { healPct = 0.25 } },
+            { label = "挖开看看", desc = "坟里没什么值钱的，只有 20 血尘", gain = { silver = 20 } },
+        },
+    },
+
+    {
+        id = "e_lantern", kind = "encounter", weight = 10, minLevel = 3,
+        title = "提灯的人",
+        text = "雾里有盏灯在走，不快也不慢，像是知道路。",
+        options = {
+            {
+                label = "跟着灯走", desc = "花 20 血尘换一张全层地图",
+                cost = { silver = 20 }, gain = { intel = 1 },
+            },
+            {
+                label = "照原路走", desc = "自己摸：扣 8% 血、+10 经验",
+                cost = { hpPct = 0.08 }, gain = { exp = 10 },
+            },
+        },
+    },
+
+    {
+        id = "e_flood", kind = "encounter", weight = 12, minLevel = 6,
+        title = "河涨了",
+        text = "水漫过石阶，上游传来闷响——还会再涨。",
+        options = {
+            {
+                label = "游过去", desc = "冻得发紧：扣 15% 血，对岸有 48 血尘",
+                cost = { hpPct = 0.15 }, gain = { silver = 48 },
+            },
+            {
+                label = "往上游绕", desc = "多爬一段山路：本层风险 +1 档，+25% 护盾",
+                cost = { stepRisk = 1 }, gain = { shieldPct = 0.25 },
+            },
+        },
+    },
+
+    {
+        id = "e_mark", kind = "encounter", weight = 10, minLevel = 4,
+        title = "树皮上的记号",
+        text = "树皮上刻着一道数字，笔画跟记账人写在纸上的那种一样。",
+        options = {
+            { label = "摸一下", desc = "记下了你的名字：+20% 护盾", gain = { shieldPct = 0.20 } },
+            {
+                label = "刮掉卖钱", desc = "他会记住这事：+22 血尘，本层风险 +1 档",
+                cost = { stepRisk = 1 }, gain = { silver = 22 },
+            },
+        },
+    },
+
+    -- ============================================================ 2026-12-10：机遇 → 下一层（跨层回响）
+    -- 第一条跳层的机遇：不改本层，只改下一层的精英数（effects.nextElite）。
+    -- 写在 cost 位而不是 gain 位——「多一间精英房」是坏处，放 cost 里才能被 CAP_COST 管住。
+    -- 尺子与层卡的「惊动巢穴 / 血债」是同一条（ActMap 的 eliteBonus）。
+    {
+        id = "e_torch", kind = "encounter", weight = 10, minLevel = 5,
+        title = "岔路口的火把",
+        text = "火把插在雪里，烧到一半。拔走它，黑暗就记住这条路了。",
+        options = {
+            {
+                label = "拔走火把", desc = "下一层多一间精英房：+25 血尘",
+                cost = { nextElite = 1 }, gain = { silver = 25 },
+            },
+            {
+                label = "留它在原地", desc = "让它继续亮着：回血 15%",
+                gain = { healPct = 0.15 },
+            },
+        },
+    },
+
+    -- ============================================================ 2026-12-16：旧事件改写进池子
+    -- 旧事件「遗忘的藏宝洞」→ e_cave：折成两选项（翻一张牌 = 蓝强化；拿走钱袋 = 30 血尘）。
+    -- 旧事件「振骰赌局」的动态注额（押三成血尘）机遇框架里表达不了，没加进来。
+    {
+        id = "e_cave", kind = "encounter", weight = 12, minLevel = 3,
+        title = "被遗忘的藏宝洞",
+        text = "洞里摆着三张背面朝上的卡牌，最里面还压着一小袋血尘。",
+        options = {
+            { label = "翻开一张牌", desc = "付 10 血尘抽一张：蓝强化", gain = { buff = "blue" }, cost = { silver = 10 } },
+            { label = "拿走钱袋", desc = "不翻牌，拿 30 血尘走人", gain = { silver = 30 } },
+        },
+    },
 }
+
+-- ---------------------------------------------------------------- 记账人（节拍）
+-- 设计要点（2026-12-01，详见 F:\_vt_notes\草案-记账人.md）：
+--   玩家记不住「第几层发生了什么」，只会记住人。所以把 e_peddler / e_toll / e_debt
+--   认作同一个人：一个只有半张脸、一直在替你记账的账房。
+--
+-- 为什么用「节拍」而不是权重：
+--   权重能给的只是「大概会出现」，系列感要的是「一定在」。节拍单独一道通道，
+--   不进 22 条的抽取分布，所以既不会把普通机遇冲稀，也不会出现「三次变两次」。
+--
+-- 位置用「占全程的比例」表达，不写死层数：主线以后加关卡也不用改这张表。
+-- 30 关时对应第 3 / 7~12 / 17 / 24 层；12 关时对应第 1 / 3~5 / 7 / 9 层。
+Opportunity.RUN_LEVELS_DEFAULT = 30
+
+Opportunity.BEATS = {
+    { id = "meet",     def = "e_peddler", pct = 0.10, minPct = 0.08 },
+    { id = "mid",      def = "e_toll",    pct = 0.30, window = 0.12, minPct = 0.15 },
+    { id = "showdown", def = "e_debt",    pct = 0.55, minPct = 0.30 },
+    { id = "echo",     pct = 0.78, minPct = 0.45 },
+}
+
+-- marks 是 run 级的：随局重置，只活一局。一个字符串就能表达分歧，不做存档兼容。
+function Opportunity.MarkGet(ctx, key)
+    local marks = ctx and ctx.state and ctx.state.marks
+    return marks and marks[key] or nil
+end
+
+function Opportunity.MarkSet(ctx, key, value)
+    if not (ctx and ctx.state) then return end
+    ctx.state.marks = ctx.state.marks or {}
+    ctx.state.marks[key] = value
+end
+
+-- 把「占全程比例」换算成具体层数（四舍五入，并夹在 1..total 内）
+function Opportunity.BeatLevel(pct, ctx)
+    local total = (ctx and (ctx.totalLevels or (ctx.state and ctx.state.totalLevels))) or Opportunity.RUN_LEVELS_DEFAULT
+    if total < 1 then total = 1 end
+    local lv = math.floor(total * pct + 0.5)
+    if lv < 1 then lv = 1 end
+    if lv > total then lv = total end
+    return lv
+end
+
+-- 中段那一次在窗口里随机落点，但一旦掷过就记下来：
+-- 否则同一个层里反复调用会得到不同阈值，节拍就变成「薛定谔的必现」。
+local function MidBeatLevel(ctx, beat)
+    local marks = ctx.state.marks or {}
+    if marks.beatMidLevel then return marks.beatMidLevel end
+    local rand = ctx.rand or math.random
+    local lo = beat.pct - (beat.window or 0) * 0.5
+    local hi = beat.pct + (beat.window or 0) * 0.5
+    local lv = Opportunity.BeatLevel(lo + rand() * (hi - lo), ctx)
+    marks.beatMidLevel = lv
+    return lv
+end
+
+-- 回声卡：摊牌之后的一句收尾。没有选项收益，只改一个选项的结果文案。
+-- 不进 DEFS：它不是可抽取的机遇，也不参与预算断言。
+local function EchoText(ctx)
+    local paid = (Opportunity.MarkGet(ctx, "jizhangPaid") or 0)
+    local m = Opportunity.MarkGet(ctx, "jizhang")
+    if paid >= 3 then
+        return "他又把摊子架在路灯下了。这次价签是墨写的，不是血。「你从不欠我。」他说，「这行字我写了三回，第一回是想记恨你。」",
+            "收下那半张脸留给你的东西"
+    elseif m == "cheated" then
+        return "账本摊在膝上，风翻到写着你名字的那一页，又翻回去。「撕得掉纸。」他说，「记性不靠纸。」",
+            "什么也不说，走过去"
+    elseif m == "refused" or paid == 0 then
+        return "他把账本合上了，用那半张在光里的脸看着你。「你一次也没给过我钱。」他顿了顿，「所以你是唯一一个，我没法往上添利钱的人。」",
+            "什么也不说，走过去"
+    end
+    return "账本很薄，只写了三行。他把它收进袖子里，起身让开了路。",
+        "什么也不说，走过去"
+end
+
+---@return table|nil offer
+function Opportunity.BeatOffer(ctx)
+    if not ctx then return nil end
+    local level = ctx.level or 1
+    local marks = ctx.state and ctx.state.marks
+    marks = marks or {}
+    for _, beat in ipairs(Opportunity.BEATS) do
+        if not marks["beat_" .. beat.id] then
+            local lv
+            if beat.window then
+                lv = MidBeatLevel(ctx, beat)
+            else
+                lv = Opportunity.BeatLevel(beat.pct, ctx)
+            end
+            if lv < (beat.minPct and Opportunity.BeatLevel(beat.minPct, ctx) or 1) then
+                lv = Opportunity.BeatLevel(beat.minPct or 0, ctx)
+            end
+            if lv < 2 then lv = 2 end   -- 第 1 层不插节拍：开局先让玩家看层卡
+            if level >= lv then
+                marks["beat_" .. beat.id] = level   -- 记下第几层放的，方便排查与复查
+                if ctx.state then ctx.state.marks = marks end
+                if beat.def then
+                    local offer = Opportunity.Offer(ctx, "encounter", 0, beat.def)
+                    if offer then return offer end
+                    -- 这条已被条件挡掉（例如选项全不满足）时，别把节拍吞了，往前推一位
+                else
+                    local text, label = EchoText(ctx)
+                    return {
+                        id = "beat_echo", kind = "encounter", beat = true,
+                        title = "账本", text = text,
+                        options = { { label = label, result = "你没有回头。" } },
+                    }
+                end
+            else
+                break   -- 节拍严格按顺序，前一个还没放就不考虑后面的
+            end
+        end
+    end
+    return nil
+end
 
 -- ---------------------------------------------------------------- 索引
 local function BuildIndex()
@@ -463,6 +764,8 @@ function Opportunity.MakeContext(opts)
     }
     return {
         level = opts.level or 1,
+        -- 全程共几层：节拍按比例换算位置。主线以后加关卡，只改传进来的这个数
+        totalLevels = opts.totalLevels or Opportunity.RUN_LEVELS_DEFAULT,
         rand = opts.rand or math.random,
         state = {
             silver = state.silver or 0,
@@ -471,21 +774,25 @@ function Opportunity.MakeContext(opts)
             shield = state.shield or 0,
             maxShield = state.maxShield or 0,
             items = state.items or 0,
+            -- run 级副木：节拍进度、记账人记得你干过什么。随局重置
+            marks = state.marks or {},
         },
         hooks = stubHooks,
         log = gainLog,
+        -- 层卡偏向（nil = 不改分布）。由调用方用 Opportunity.BiasOfTier(卡的风险档) 算好传进来
+        bias = opts.bias,
     }
 end
 
 -- ---------------------------------------------------------------- 预算核算
-local GAIN_AXES = { "silver", "gold", "exp", "healPct", "shieldPct", "buff", "item", "intel" }
+local GAIN_AXES = { "silver", "gold", "exp", "healPct", "shieldPct", "buff", "item", "intel", "nextElite" }
 
 -- 把 gain 折算成可比较的预算表（buff / item 记成「次数」，不看品质，品质另算）
 ---@return table
 function Opportunity.ValueOf(gain)
     local v = {
         silver = 0, gold = 0, exp = 0, healPct = 0, shieldPct = 0,
-        buff = 0, item = 0, intel = 0, reroll = 0, stepRisk = 0, hpPct = 0,
+        buff = 0, item = 0, intel = 0, reroll = 0, stepRisk = 0, hpPct = 0, nextElite = 0,
     }
     if not gain then return v end
     v.hpPct = (gain.hpPct or 0)
@@ -498,6 +805,7 @@ function Opportunity.ValueOf(gain)
     v.intel = (gain.intel or 0)
     v.reroll = (gain.reroll or 0)
     v.stepRisk = (gain.stepRisk or 0)
+    v.nextElite = (gain.nextElite or 0)
     if gain.buff then v.buff = 1 end
     return v
 end
@@ -565,23 +873,92 @@ local function DefUsable(def, ctx)
     return true
 end
 
+-- ---------------------------------------------------------------- 层卡 → 本层机遇偏向（2026-12-14）
+-- 为什么需要：层卡决定「下一层」，机遇池却跟当前层无关。两边本来是两个平行系统。
+-- 现在把它们缝起来：卡面绝险（吃紧/险恶）时，这一层的机遇池向「有代价的 / 带赌桌的」偏一点，
+-- 「有没有风险」成为两边共用的一套词，玩家不用学两套语言。
+--
+-- 注意：偏向只改**权重**，不改 CAP、不改任何数值。并且 bias = nil 时分布必须跟以前完全一样。
+function Opportunity.IsRiskyEntry(d)
+    return Opportunity.IsSevereEntry(d)
+end
+
+-- 「重口」条目的定义：要你付**身体或难度**（血 / 本层风险 / 下一层精英）。
+-- 为什么不算银子、道具、赌桌：① 现在 91% 的条目都收银子，拿它做指标等于没区分；
+-- ② 道具与赌桌是另一种口味（「资源型」），以后要单独做一条轴，不挤在这里。
+function Opportunity.IsSevereEntry(d)
+    for _, opt in ipairs(d.options or {}) do
+        local c = opt.cost
+        if c and (c.hpPct or c.stepRisk or c.nextElite) then return true end
+    end
+    return false
+end
+
+-- 卡的风险档（绝对档）→ 偏向系数。常规档返回 nil（不改分布）。
+function Opportunity.BiasOfTier(label)
+    if label == "吃紧" then return { severe = 1.5, mild = 0.85 } end
+    if label == "险恶" then return { severe = 1.8, mild = 0.75 } end
+    if label == "轻松" then return { severe = 0.6, mild = 1.2 } end
+    return nil
+end
+
+local function WeightOf(d, ctx)
+    local w = d.weight or 1
+    local b = ctx and ctx.bias
+    if not b then return w end
+    if Opportunity.IsSevereEntry(d) then
+        if b.severe then w = w * b.severe end
+    elseif b.mild then
+        w = w * b.mild
+    end
+    return w
+end
+
+-- text / title 允许写成 function(ctx)：同一张卡在不同 mark 下说不同的话，
+-- 但 cost / gain 一个字不变（数值口径不跟着文案跑）。
+local function ResolveField(v, ctx)
+    if type(v) == "function" then
+        local ok, res = pcall(v, ctx)
+        if ok then return res end
+        return nil
+    end
+    return v
+end
+Opportunity.ResolveField = ResolveField
+
 ---@param kind string
+---@param forceId string|nil 指定条目 id（节拍用），跳过加权抽取
 ---@return table|nil  offer = { id, kind, title, text, options = { {label, desc, enabled, cost, gain} }, roll = {...} }
-function Opportunity.Offer(ctx, kind, depth)
+function Opportunity.Offer(ctx, kind, depth, forceId)
     depth = depth or 0
     if depth > 8 then return nil end   -- 极端情况（所有条目都被条件挡掉）时不要递归到天荒地老
-    local pool = Opportunity.ByKind[kind] or {}
-    local usable = {}
-    for _, def in ipairs(pool) do
-        if DefUsable(def, ctx) then usable[#usable + 1] = def end
+    local def
+    if forceId then
+        def = Opportunity.DefByID(forceId)
+        -- 节拍已经定好了层数，就不再拿条目自己的 minLevel 挡它；
+        -- 但 cond（例如「钱不够就别摆摊」）还得守
+        if not def then return nil end
+        if def.cond then
+            local ok, res = pcall(def.cond, ctx)
+            if not (ok and res) then return nil end
+        end
+    else
+        local pool = Opportunity.ByKind[kind] or {}
+        local usable = {}
+        for _, d in ipairs(pool) do
+            -- beatOnly 的条目只能由 BeatOffer 指定放，不进随机池：
+            -- 否则同一个人的第一次相遇可能在第 3 层之前或之前已经放过了的层又冒一次
+            if not d.beatOnly and DefUsable(d, ctx) then usable[#usable + 1] = d end
+        end
+        if #usable == 0 then return nil end
+        def = WeightedPick(usable, ctx.rand or math.random, function(d) return WeightOf(d, ctx) end)
+        if not def then return nil end
     end
-    if #usable == 0 then return nil end
-    local def = WeightedPick(usable, ctx.rand or math.random, function(d) return d.weight or 1 end)
-    if not def then return nil end
 
     local offer = {
-        id = def.id, kind = def.kind, title = def.title, text = def.text,
-        options = {}, roll = def.roll,
+        id = def.id, kind = def.kind,
+        title = ResolveField(def.title, ctx), text = ResolveField(def.text, ctx),
+        options = {}, roll = def.roll, beat = def.beatOnly or nil,
     }
     if def.options then
         for _, opt in ipairs(def.options) do
@@ -592,12 +969,16 @@ function Opportunity.Offer(ctx, kind, depth)
                     enabled = ok and res or false
                 end
                 offer.options[#offer.options + 1] = {
-                    label = opt.label, desc = opt.desc,
+                    label = ResolveField(opt.label, ctx), desc = ResolveField(opt.desc, ctx),
                     cost = opt.cost, gain = opt.gain, rollId = opt.rollId, enabled = enabled,
+                    mark = opt.mark, result = opt.result,
                 }
             end
         end
-        if #offer.options == 0 then return Opportunity.Offer(ctx, kind, depth + 1) end
+        if #offer.options == 0 then
+            if forceId then return nil end   -- 节拍不能无限回退成别的卡
+            return Opportunity.Offer(ctx, kind, depth + 1)
+        end
     end
     return offer
 end
@@ -637,7 +1018,7 @@ end
 ---@return table lines, boolean ok, table effects
 function Opportunity.ApplySpec(ctx, spec, label)
     local lines = {}
-    local effects = { stepRisk = 0 }
+    local effects = { stepRisk = 0, nextElite = 0 }
     local prefix = label and (label .. "：") or ""
 
     -- 先付代价
@@ -664,6 +1045,11 @@ function Opportunity.ApplySpec(ctx, spec, label)
             effects.stepRisk = effects.stepRisk + c.stepRisk
             lines[#lines + 1] = prefix .. "这条路更难走（本层后续强度上升）。"
         end
+        if c.nextElite and c.nextElite > 0 then
+            -- 跳层代价：由调用方（Run）读 effects.nextElite，叠进下一层的 eliteBonus
+            effects.nextElite = effects.nextElite + c.nextElite
+            lines[#lines + 1] = prefix .. "下一层会多出一间精英房。"
+        end
     end
 
     -- 再拿收益
@@ -675,7 +1061,7 @@ function Opportunity.ApplySpec(ctx, spec, label)
         end
         if g.gold and g.gold ~= 0 and ctx.hooks.addGold then
             ctx.hooks.addGold(g.gold)
-            lines[#lines + 1] = string.format("%s+%d 金币（局外）。", prefix, g.gold)
+            lines[#lines + 1] = string.format("%s+%d 生息（局外）。", prefix, g.gold)
         end
         if g.exp and g.exp ~= 0 and ctx.hooks.addExp then
             ctx.hooks.addExp(g.exp)
@@ -710,6 +1096,10 @@ function Opportunity.ApplySpec(ctx, spec, label)
         if g.stepRisk and g.stepRisk > 0 then
             effects.stepRisk = effects.stepRisk + g.stepRisk
             lines[#lines + 1] = prefix .. "这条路更难走（本层后续强度上升）。"
+        end
+        if g.nextElite and g.nextElite ~= 0 then
+            effects.nextElite = effects.nextElite + g.nextElite
+            lines[#lines + 1] = prefix .. "下一层的精英会变多。"
         end
     end
 
@@ -750,9 +1140,9 @@ end
 ---@return table lines, boolean ok, table effects
 function Opportunity.ResolveRoll(ctx, roll)
     local tier = Opportunity.RollChance(ctx, roll)
-    if not tier then return { "命运没有回应。" }, false, { stepRisk = 0 } end
+    if not tier then return { "命运没有回应。" }, false, { stepRisk = 0, nextElite = 0 } end
     local lines = { "掷出「" .. tier.label .. "」。" }
-    local effects = { stepRisk = 0 }
+    local effects = { stepRisk = 0, nextElite = 0 }
     if tier.cost then
         if tier.cost.silver and (ctx.state.silver or 0) < tier.cost.silver then
             lines[#lines + 1] = ApplySilverLoss(ctx, tier.cost.silver)
@@ -761,12 +1151,14 @@ function Opportunity.ResolveRoll(ctx, roll)
             for _, l in ipairs(sub) do lines[#lines + 1] = l end
             if not ok then return lines, false, effects end
             effects.stepRisk = effects.stepRisk + (subEffects and subEffects.stepRisk or 0)
+            effects.nextElite = effects.nextElite + (subEffects and subEffects.nextElite or 0)
         end
     end
     if tier.gain then
         local sub, _, subEffects = Opportunity.ApplySpec(ctx, { gain = tier.gain })
         for _, l in ipairs(sub) do lines[#lines + 1] = l end
         effects.stepRisk = effects.stepRisk + (subEffects and subEffects.stepRisk or 0)
+        effects.nextElite = effects.nextElite + (subEffects and subEffects.nextElite or 0)
     end
     if tier.bonusBuff and tier.bonusBuffChance then
         local rand = ctx.rand or math.random
@@ -795,7 +1187,19 @@ function Opportunity.Resolve(ctx, offer, index)
         if not def or not def.roll then return { "牌桌上什么也没有。" }, false, { stepRisk = 0 } end
         return Opportunity.ResolveRoll(ctx, def.roll)
     end
-    return Opportunity.ApplySpec(ctx, opt)
+    local lines, ok, effects = Opportunity.ApplySpec(ctx, opt)
+    -- 记账：把「这次你怎么对他」写进 marks，下一次同一人出场时读它。
+    -- 顺便数一数付过几回，回声卡要按这个分支。
+    if ok and opt.mark then
+        Opportunity.MarkSet(ctx, opt.mark.key, opt.mark.value)
+        if opt.mark.value == "paid" then
+            local n = Opportunity.MarkGet(ctx, opt.mark.key .. "Paid") or 0
+            Opportunity.MarkSet(ctx, opt.mark.key .. "Paid", n + 1)
+        end
+    end
+    -- 纯氛围选项（例如回声卡）：不产生任何资源，但要说人话，不能报「什么也没发生」
+    if opt.result then return { opt.result }, ok, effects end
+    return lines, ok, effects
 end
 
 -- ---------------------------------------------------------------- 战斗后随机村落

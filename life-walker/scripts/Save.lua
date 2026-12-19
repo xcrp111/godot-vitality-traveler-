@@ -216,6 +216,27 @@ function Save.SetClass(data, id)
     return false
 end
 
+-- 职业路线（A / B）。没有分路线的职业固定返回 "A"。
+---@param data table
+---@return string
+function Save.Route(data)
+    local routes = data and data.routes
+    if type(routes) ~= "table" then return "A" end
+    return routes[Save.ActiveClass(data)] or "A"
+end
+
+---@param data table
+---@param route string
+---@return boolean
+function Save.SetRoute(data, route)
+    if route ~= "A" and route ~= "B" then return false end
+    if not Config.RoutesOf(Save.ActiveClass(data)) then return false end
+    if type(data.routes) ~= "table" then data.routes = {} end
+    data.routes[Save.ActiveClass(data)] = route
+    Save.Write(data)
+    return true
+end
+
 local function MergeDefaults(data)
     -- 旧存档没有通关记录：按原来的解锁进度补齐，避免进度倒退
     if type(data.stageCleared) ~= "number" then

@@ -6,6 +6,8 @@ local FarmArt = require "FarmArt"
 local Save = require "Save"
 local S = require "State"
 local UI = require "UI"
+local CharArt = require "CharArt"
+local Config = require "Config"
 
 local FarmWalk = {}
 
@@ -189,16 +191,48 @@ end
 --- 画角色 + 交互提示
 function FarmWalk.Draw()
     local x, y = FarmWalk.ToDesign(FarmWalk.x, FarmWalk.y)
-    local bob = math.sin(FarmWalk.walkT * 9) * 2
 
-    -- 影子
-    UI.Circle(x, y + 12, 15, { 0, 0, 0, 90 }, nil, 0)
-    -- 身体
-    UI.Circle(x, y - 4 + bob, 15, { 92, 150, 210, 255 }, { 30, 42, 58, 255 }, 2)
-    -- 朝向的小尖
-    local fx = x + math.cos(FarmWalk.face) * 15
-    local fy = y - 4 + bob + math.sin(FarmWalk.face) * 15
-    UI.Circle(fx, fy, 4, { 235, 240, 250, 255 }, nil, 0)
+    -- 是否在走路（摇杆或点地图寻路中）
+    local ix = (S.input and S.input.x) or 0
+    local iy = (S.input and S.input.y) or 0
+    local moving = (ix ~= 0 or iy ~= 0)
+    if not moving and FarmWalk.moveTo then
+        local tx, ty = FarmWalk.moveTo.x, FarmWalk.moveTo.y
+        moving = math.sqrt((tx - FarmWalk.x) ^ 2 + (ty - FarmWalk.y) ^ 2) >= 6
+    end
+
+    -- 形象跟着当前职业走（和主城小人同一套图集/逻辑）
+    local classId = S.heroClass
+    if not classId then
+        local ok, id = pcall(Save.ActiveClass, S.data)
+        classId = ok and id or nil
+    end
+    classId = classId or Config.PlayerClass or "swordsman"
+    if classId ~= "swordsman" and classId ~= "spearman"
+        and classId ~= "ranger" and classId ~= "mage" then
+        classId = "swordsman"
+    end
+    local action = moving and "walk" or "idle"
+    local row = CharArt.RowOf(classId, action)
+    local fps = moving and 10 or 8
+    local frame = math.floor((S.time or 0) * fps) % CharArt.FRAMES + 1
+
+    -- 影子（椭圆贴脚下）
+    nvgBeginPath(S.ctx)
+    nvgEllipse(S.ctx, x, y + 1, 17, 6)
+    nvgFillColor(S.ctx, nvgRGBA(0, 0, 0, 85))
+    nvgFill(S.ctx)
+
+    -- 人物模型；图集加载失败时退回原来的蓝色圆球
+    local ok = CharArt.Draw(classId, row, frame, x, y, math.cos(FarmWalk.face) < 0, 1)
+    if not ok then
+        local bob = math.sin(FarmWalk.walkT * 9) * 2
+        UI.Circle(x, y + 12, 15, { 0, 0, 0, 90 }, nil, 0)
+        UI.Circle(x, y - 4 + bob, 15, { 92, 150, 210, 255 }, { 30, 42, 58, 255 }, 2)
+        local fx = x + math.cos(FarmWalk.face) * 15
+        local fy = y - 4 + bob + math.sin(FarmWalk.face) * 15
+        UI.Circle(fx, fy, 4, { 235, 240, 250, 255 }, nil, 0)
+    end
 
     -- 交互提示：只画最近的那一个，浮在目标上方，不会互相压住
     local t = FarmWalk.nearest

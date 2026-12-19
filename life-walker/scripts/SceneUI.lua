@@ -13,10 +13,12 @@ local Save = require "Save"
 local UI = require "UI"
 local S = require "State"
 local Art = require "Art"
+local CharArt = require "CharArt"
 local Economy = require "Economy"
 local Pet = require "Pet"
 local FarmWalk = require "FarmWalk"
 local Cloud = require "Cloud"
+local Collision = require "Collision"
 
 local SceneUI = {}
 
@@ -26,7 +28,7 @@ SceneUI.WORLD_H = 1280
 local VIEW_W, VIEW_H = 1280, 720          -- 设计画布大小
 
 local SPEED = 245                          -- 世界像素 / 秒
-local GROUND = { minX = 70, maxX = 2212, minY = 300, maxY = 1266 }
+local GROUND = { minX = 70, maxX = 2212, minY = 100, maxY = 1316 }
 
 -- ---------------------------------------------------------------- 人物精灵
 -- 两张精灵表里角色本体的位置/大小都不一样：
@@ -61,53 +63,133 @@ SceneUI.HERO = HERO
 
 -- ---------------------------------------------------------------- 建筑碰撞盒
 -- 全部按背景图像素量的（x, y, w, h），人物脚底不会踩进这些矩形
+-- 2026-11-28 用「碰撞编辑器」画完导出的（.tmp/collision_edit.lua）；多边形用 pts = { x1,y1, ... }
+-- 规则（Y 定的）：编辑器导出的数据只在原有基础上**追加**，不替换、不删减；
+-- 要删哪条他会明确说。
 local OBSTACLES = {
-    -- 大建筑
-    { name = "左上大屋",   x = 700,  y = 78,   w = 452, h = 384 },
-    { name = "右上大屋",   x = 1612, y = 100,  w = 420, h = 482 },
-    { name = "石纪念碑",   x = 425,  y = 292,  w = 168, h = 332 },
-    { name = "石门塔·左",  x = 1160, y = 952,  w = 150, h = 265 },
-    { name = "石门塔·右",  x = 1365, y = 952,  w = 136, h = 265 },
-    { name = "石门塔·上",  x = 1160, y = 952,  w = 341, h = 196 },
-    { name = "院墙·左",    x = 1696, y = 770,  w = 30,  h = 245 },
-    { name = "院墙·右",    x = 2048, y = 680,  w = 32,  h = 335 },
-    { name = "院墙·下",    x = 1696, y = 978,  w = 384, h = 36  },
-    { name = "院中祭坛",   x = 1788, y = 705,  w = 172, h = 205 },
-    -- 院墙栅栏（左上大屋的院子，门口留了缺口）
-    { name = "栅栏·竖",    x = 628,  y = 253,  w = 38,  h = 285 },
-    { name = "栅栏·下左",  x = 628,  y = 494,  w = 190, h = 44  },
-    { name = "栅栏·下右",  x = 995,  y = 494,  w = 165, h = 44  },
-    { name = "木栅栏",     x = 1143, y = 885,  w = 380, h = 60  },
-    -- 摆件
-    { name = "喷泉",       x = 866,  y = 782,  w = 136, h = 145 },
-    { name = "蓝水晶",     x = 772,  y = 874,  w = 162, h = 228 },
-    { name = "书台",       x = 212,  y = 538,  w = 133, h = 90  },
-    { name = "墓碑",       x = 524,  y = 715,  w = 98,  h = 142 },
-    { name = "菜园",       x = 545,  y = 860,  w = 218, h = 168 },
-    { name = "木桶三连",   x = 612,  y = 560,  w = 196, h = 76  },
-    { name = "木桶二连",   x = 240,  y = 390,  w = 140, h = 112 },
-    { name = "木箱·左",    x = 776,  y = 800,  w = 95,  h = 98  },
-    { name = "木箱·右",    x = 1013, y = 803,  w = 86,  h = 98  },
-    { name = "木箱·北",    x = 1506, y = 531,  w = 64,  h = 79  },
-    { name = "大木桶",     x = 2048, y = 512,  w = 70,  h = 101 },
-    { name = "灌木岩石",   x = 1440, y = 76,   w = 122, h = 78  },
-    -- 大树
-    { name = "左侧大树",   x = 0,    y = 600,  w = 320, h = 300 },
-    { name = "左侧黄树",   x = 0,    y = 810,  w = 190, h = 250 },
-    { name = "棕榈",       x = 150,  y = 925,  w = 140, h = 100 },
+    -- 营地（2026-11-28 第一批）
+    { name = "营地·上墙",   x = 632,  y = 280, w = 576, h = 12  },
+    { name = "营地·下墙左", x = 632,  y = 524, w = 180, h = 12  },
+    { name = "营地·下墙右", x = 1000, y = 524, w = 208, h = 12  },
+    { name = "营地·右墙",   x = 1192, y = 292, w = 16,  h = 232 },
+    { name = "营地·左墙",   x = 632,  y = 292, w = 16,  h = 232 },
+    { name = "营地·房身",   x = 708,  y = 324, w = 424, h = 112 },
+    { name = "营地·房角左", x = 708,  y = 436, w = 36,  h = 20  },
+    { name = "营地·房角右", x = 1000, y = 436, w = 36,  h = 20  },
+    { name = "营地·门阶",   x = 940,  y = 460, w = 48,  h = 24  },
+    -- 石门 + 祭坛院子（2026-11-28 第二批）
+    { name = "石门·上栏",   x = 1144, y = 916,  w = 396, h = 16  },
+    { name = "祭坛院·左墙", x = 1692, y = 804,  w = 20,  h = 208 },
+    { name = "祭坛院·下左", x = 1708, y = 988,  w = 144, h = 24  },
+    { name = "祭坛院·下右", x = 1912, y = 988,  w = 160, h = 24  },
+    { name = "祭坛院·右墙", x = 2044, y = 708,  w = 28,  h = 284 },
+    { name = "祭坛院·上墙", x = 1712, y = 800,  w = 340, h = 28  },
+    { name = "祭坛·台身",   x = 1788, y = 820,  w = 184, h = 72  },
+    { name = "祭坛院·角",   x = 1692, y = 772,  w = 24,  h = 32  },
+    -- 第三批（2026-11-28）
+    { name = "箱·1",        x = 1512, y = 572,  w = 64,  h = 40  },
+    { name = "公会·右柱",   x = 2004, y = 280,  w = 24,  h = 160 },
+    { name = "公会·上墙",   x = 1596, y = 280,  w = 408, h = 20  },
+    { name = "公会·房身",   x = 1656, y = 340,  w = 312, h = 236 },
+    { name = "箱·2",        x = 1184, y = 576,  w = 48,  h = 48  },
+    { name = "箱·3",        x = 1248, y = 576,  w = 48,  h = 48  },
+    { name = "石·1",        pts = { 1320, 564, 1320, 584, 1328, 596, 1356, 596, 1364, 588, 1368, 580, 1368, 564, 1356, 552, 1340, 548 } },
+    -- 第四批（2026-11-30）
+    { name = "石门·外形",   pts = { 1100, 1044, 1100, 1268, 1116, 1268, 1116, 1260, 1156, 1260, 1156, 1240, 1124, 1240, 1124, 1068, 1536, 1064, 1536, 1132, 1528, 1132, 1528, 1156, 1576, 1156, 1576, 1132, 1564, 1132, 1564, 1028, 1536, 1028, 1536, 1040, 1128, 1040, 1124, 1024, 1096, 1024 } },
+    { name = "石门·房身",   x = 1164, y = 1088, w = 332, h = 136 },
+    { name = "石门·门阶",   x = 1284, y = 1224, w = 92,  h = 16  },
+    { name = "石门·右侧",   pts = { 1616, 932, 1636, 932, 1648, 944, 1652, 956, 1652, 968, 1644, 976, 1636, 984, 1608, 980, 1592, 968, 1592, 952, 1600, 940 } },
+    { name = "水晶台·轮廓", pts = { 772, 1028, 772, 1068, 764, 1072, 756, 1080, 748, 1084, 752, 1108, 764, 1120, 788, 1116, 796, 1100, 804, 1100, 808, 1108, 828, 1108, 828, 1112, 848, 1112, 848, 1116, 892, 1116, 892, 1108, 916, 1108, 916, 1100, 928, 1100, 928, 1096, 936, 1096, 940, 1088, 948, 1084, 952, 1080, 952, 1024, 920, 1000, 800, 1000, 800, 1004, 792, 1004, 792, 1008, 784, 1012 } },
+    { name = "喷泉·轮廓",   pts = { 868, 884, 912, 916, 956, 916, 1004, 896, 1008, 832, 956, 812, 916, 812, 872, 840 } },
+    { name = "木箱·右2",    x = 1016, y = 844,  w = 80,  h = 60  },
+    { name = "木箱·左2",    x = 780,  y = 840,  w = 76,  h = 68  },
 }
+
+-- 白块那批也不再加载了（数据留在 scripts/Collision.lua，要用就把下面的循环放回来）
+local SKIP_ZONES = {}
+
+local function inSkip(x, y, w, h)
+    for _, z in ipairs(SKIP_ZONES) do
+        if x >= z[1] and y >= z[2] and x + w <= z[1] + z[3] and y + h <= z[2] + z[4] then
+            return true
+        end
+    end
+    return false
+end
+
+-- 需要恢复白块碰撞时，把这段的注释去掉：
+-- for _, b in ipairs(Collision) do
+--     if not inSkip(b[1], b[2], b[3], b[4]) then
+--         OBSTACLES[#OBSTACLES + 1] = {
+--             name = "白块" .. b[5], x = b[1], y = b[2], w = b[3], h = b[4], tag = "W" .. b[5],
+--         }
+--     end
+-- end
+
+-- 给每个碰撞箱一个固定编号：G 键打开时画在框的左上角，删除时按这个号说就行。
+for i, o in ipairs(OBSTACLES) do
+    o.tag = o.tag or tostring(i)
+end
 
 -- ---------------------------------------------------------------- 交互点
+-- ground = 地图上那个物件自己的范围（矩形 { x,y,w,h } 或 多边形 { pts = {...} }）。
+-- hover 时直接用这个范围描边高亮（不再盖一层提亮贴图）。
 local SPOTS = {
-    { id = "gate",   name = "试炼之门", icon = "门", x = 1337, y = 1212, r = 44,
+    -- 试炼之门：整栋石门建筑都是热区（2026-11-30 换成多边形轮廓）
+    { id = "gate",   name = "试炼之门", icon = "门", x = 1350, y = 1215, r = 64,
+      ground = { pts = { 1164, 1000, 1164, 1220, 1244, 1224, 1248, 1240, 1260, 1240, 1268, 1224, 1284, 1224, 1292, 1224, 1292, 1236, 1300, 1240, 1376, 1240, 1380, 1228, 1388, 1228, 1388, 1220, 1400, 1224, 1396, 1228, 1408, 1228, 1408, 1240, 1416, 1240, 1416, 1220, 1424, 1220, 1428, 1228, 1452, 1224, 1456, 1220, 1460, 1216, 1464, 1224, 1496, 1224, 1496, 1000, 1400, 952, 1256, 952 } },
       panel = "levels", hint = "进入关卡挑战", color = { 120, 200, 255 } },
-    { id = "book",   name = "生命之书", icon = "书", x = 278,  y = 583,  r = 38,
+    { id = "book",   name = "生命之书", icon = "书", x = 264,  y = 576,  r = 56,
+      ground = { pts = { 212, 576, 212, 608, 248, 628, 300, 592, 300, 580, 304, 576, 304, 552, 272, 536 } },
       panel = "char",   hint = "查看角色",     color = { 255, 200, 120 } },
-    { id = "sports", name = "运动之泉", icon = "泉", art = "art/icon_spring.png", x = 934,  y = 858,  r = 40,
+    { id = "sports", name = "运动之泉", icon = "泉", x = 853, y = 988, r = 92,
+      ground = { pts = { 864, 884, 900, 912, 900, 980, 888, 988, 924, 1008, 924, 1036, 896, 1056, 828, 1056, 804, 1040, 804, 1004, 832, 984, 820, 968, 824, 912 } },
       panel = "sports", hint = "今日运动与步数结算", color = { 120, 240, 170 } },
+    -- 营地：左上那栋大屋（走 S.camp，和顶部「营地」按钮同一条路径）
+    { id = "camp",   name = "营地", icon = "营", x = 920, y = 420, r = 88,
+      ground = { pts = { 704, 84, 716, 72, 736, 72, 748, 84, 748, 96, 764, 96, 768, 92, 836, 92, 836, 96, 996, 100, 996, 88, 1004, 76, 1028, 76, 1036, 88, 1036, 144, 1044, 144, 1044, 120, 1048, 116, 1116, 112, 1116, 148, 1140, 164, 1140, 220, 1132, 220, 1136, 316, 1140, 316, 1140, 348, 1136, 348, 1136, 436, 1128, 440, 1036, 440, 1036, 456, 1032, 456, 1000, 456, 1000, 436, 940, 436, 940, 456, 916, 460, 916, 448, 840, 448, 840, 460, 824, 460, 820, 452, 820, 436, 808, 436, 808, 428, 800, 428, 784, 424, 772, 432, 756, 432, 756, 444, 744, 444, 748, 456, 740, 456, 740, 460, 708, 460 } },
+      open = function() S.camp = true; S.campTab = S.campTab or 1 end,
+      hint = "进入营地", color = { 255, 170, 110 } },
+    -- 公会：右上那栋大屋（走 S.guild）
+    { id = "guild",  name = "公会", icon = "会", x = 1800, y = 545, r = 86,
+      ground = { pts = { 1632, 204, 1656, 204, 1744, 164, 1824, 120, 1828, 116, 1828, 104, 1856, 104, 1856, 124, 1968, 184, 1972, 448, 1984, 456, 1984, 516, 1976, 516, 1968, 512, 1968, 576, 1964, 576, 1964, 564, 1956, 556, 1952, 560, 1940, 548, 1936, 548, 1936, 556, 1928, 556, 1928, 548, 1912, 548, 1908, 552, 1908, 560, 1900, 560, 1900, 572, 1896, 576, 1784, 576, 1784, 560, 1744, 560, 1744, 568, 1740, 572, 1740, 564, 1724, 564, 1720, 552, 1712, 548, 1704, 532, 1696, 532, 1692, 540, 1688, 548, 1676, 548, 1672, 556, 1680, 564, 1676, 568, 1676, 576, 1652, 576, 1652, 440, 1644, 440, 1644, 428, 1636, 428, 1636, 404, 1628, 396 } },
+      open = function() S.guild = true; S.guildTab = S.guildTab or 1 end,
+      hint = "进入公会", color = { 255, 205, 120 } },
 }
 
-local START_X, START_Y = 1337, 1248
+local START_X, START_Y = 1141, 640
+
+--- 点是否在多边形内（射线法）；pts 是 { x1, y1, x2, y2, ... } 平铺的顶点表
+local function pointInPoly(px, py, pts)
+    local n = #pts / 2
+    local inside = false
+    local j = n
+    for i = 1, n do
+        local xi, yi = pts[i * 2 - 1], pts[i * 2]
+        local xj, yj = pts[j * 2 - 1], pts[j * 2]
+        if ((yi > py) ~= (yj > py)) and (px < (xj - xi) * (py - yi) / (yj - yi) + xi) then
+            inside = not inside
+        end
+        j = i
+    end
+    return inside
+end
+
+--- 形状（矩形或多边形）的包围盒
+local function shapeBBox(sh)
+    if sh.pts then
+        local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+        for i = 1, #sh.pts, 2 do
+            local x, y = sh.pts[i], sh.pts[i + 1]
+            if x < x0 then x0 = x end
+            if x > x1 then x1 = x end
+            if y < y0 then y0 = y end
+            if y > y1 then y1 = y end
+        end
+        return x0, y0, x1 - x0, y1 - y0
+    end
+    return sh.x, sh.y, sh.w, sh.h
+end
 
 local function scene()
     if type(S.scene) ~= "table" then
@@ -130,20 +212,44 @@ function SceneUI.Init()
     end
 end
 
---- 相机（世界坐标左上角）：人物永远在屏幕正中，不做边界夹取，靠镜像背景补齐画面
+--- 相机（世界坐标左上角）：人物永远在屏幕正中，不做边界夹取，世界外由画树林补齐
 function SceneUI.Camera()
     local sc = scene()
-    return sc.wx - VIEW_W / 2, sc.wy - VIEW_H / 2
+    local z = sc.zoom or 1
+    return sc.wx - VIEW_W / (2 * z), sc.wy - VIEW_H / (2 * z)
+end
+
+-- 视野缩放（鼠标滚轮）
+local ZOOM_MIN, ZOOM_MAX, ZOOM_STEP = 0.55, 2.5, 0.1
+
+---@param delta number 滚轮格数（正=拉近）
+function SceneUI.Zoom(delta)
+    local sc = scene()
+    local z = (sc.zoom or 1) + delta * ZOOM_STEP
+    sc.zoom = math.max(ZOOM_MIN, math.min(ZOOM_MAX, z))
+    UI.SetToast(string.format("视角 %d%%", math.floor(sc.zoom * 100 + 0.5)), 0.7)
+end
+
+--- 当前视野缩放
+function SceneUI.ZoomLevel()
+    return scene().zoom or 1
 end
 
 -- ---------------------------------------------------------------- 碰撞
-local FOOT_HW, FOOT_HH = 15, 17            -- 脚底碰撞盒半宽 / 高
+local FOOT_HW, FOOT_HH = 10, 12            -- 脚底碰撞盒半宽 / 高（缩小过：原来的 15×17 太胖）
 
 local function blockedAt(wx, wy)
     local x1, y1 = wx - FOOT_HW, wy - FOOT_HH
     local x2, y2 = wx + FOOT_HW, wy
     for _, o in ipairs(OBSTACLES) do
-        if x1 < o.x + o.w and x2 > o.x and y1 < o.y + o.h and y2 > o.y then
+        if o.pts then
+            -- 多边形：脚底盒的中心 + 四角都判，贴着边走也会被挡（不是只判中心一个点）
+            if pointInPoly(wx, wy, o.pts)
+                or pointInPoly(x1, y1, o.pts) or pointInPoly(x2, y1, o.pts)
+                or pointInPoly(x1, y2, o.pts) or pointInPoly(x2, y2, o.pts) then
+                return true
+            end
+        elseif x1 < o.x + o.w and x2 > o.x and y1 < o.y + o.h and y2 > o.y then
             return true
         end
     end
@@ -511,7 +617,8 @@ end
 function SceneUI.GroundClick(dx, dy)    if S.screen ~= "menu" or S.panelMode then return false end
     if dy < 92 then return false end
     local camX, camY = SceneUI.Camera()
-    local wx, wy = dx + camX, dy + camY
+    local z = SceneUI.ZoomLevel()
+    local wx, wy = dx / z + camX, dy / z + camY
     if wy < GROUND.minY - 60 or wy > GROUND.maxY + 30 then return false end
     if not SceneUI.WalkTo(wx, wy) then
         UI.SetToast("那边走不过去", 1.2)
@@ -542,7 +649,7 @@ function SceneUI.AutoInteract()
             if sp.id == want then
                 local dx, dy = sc.wx - sp.x, sc.wy - sp.y
                 if dx * dx + dy * dy <= (sp.r + 150) * (sp.r + 150) then
-                    S.panelMode = sp.panel
+                    if sp.open then sp.open() else S.panelMode = sp.panel end
                     return true
                 end
             end
@@ -550,7 +657,7 @@ function SceneUI.AutoInteract()
     end
     local sp = nearSpot()
     if not sp then return false end
-    S.panelMode = sp.panel
+    if sp.open then sp.open() else S.panelMode = sp.panel end
     return true
 end
 
@@ -563,12 +670,12 @@ function SceneUI.Interact()
         UI.SetToast("走近物件后再互动", 1.5)
         return false
     end
-    S.panelMode = sp.panel
+    if sp.open then sp.open() else S.panelMode = sp.panel end
     return true
 end
 
 -- ---------------------------------------------------------------- 绘制工具
---- 画背景的一块（支持水平/垂直翻转），用于把世界外的画面用镜像补齐
+--- 画背景的一块（支持水平/垂直翻转）：既用来画世界本体，也用来把图里的一块树丛裁出来当 tile
 local function DrawBgPiece(img, sx, sy, sw, sh, dx, dy, dw, dh, flipX, flipY)
     local ctx = S.ctx
     local iw, ih = Art.Size(img)
@@ -586,15 +693,57 @@ local function DrawBgPiece(img, sx, sy, sw, sh, dx, dy, dw, dh, flipX, flipY)
     nvgRestore(ctx)
 end
 
---- 世界外的过渡：镜像铺开 + 跨过边界的柔和雾幕
+--- 世界外的填充：连续树林
+-- 原来是「把整张图镜像铺到世界外」，走到边界能看见整座小镇的倒影，很穿帮。
+-- 现在改成铺树林：从 home_bg.jpg 左上角裁一块纯树丛当 tile，按 384 一格循环。
+-- 隔行错开半格 + 坐标哈希决定水平/垂直翻转，相邻格再重叠 40px，接缝和重复感都压掉了；
+-- 整体叠一层暗色，再往外接 DrawEdgeFade 的渐黑，看起来就是「小镇在林中空地」。
+local FOREST_TILE = 384
+local FOREST_DRAW = 424                     -- 实际画得比格子大一圈，相邻格重叠 40px 盖掉接缝
+local FOREST_SX, FOREST_SY = 0, 0          -- 源图左上角这块是整张图里最密的树林（不含房子/酒桶）
+local function DrawForestTiles(img, vx, vy, vw, vh)
+    local TS = FOREST_TILE
+    local i0 = math.floor(vx / TS) - 2
+    local i1 = math.floor((vx + vw) / TS) + 1
+    local j0 = math.floor(vy / TS) - 1
+    local j1 = math.floor((vy + vh) / TS) + 1
+    for i = i0, i1 do
+        for j = j0, j1 do
+            -- 只铺「有一部分在世界外」的格子；完全落在世界里的交给主图，
+            -- 跨界的格子照画（世界内那半随后被主图盖掉），边界上就不会留缺口。
+            -- 隔行错开半格 + 坐标哈希翻转：比正对齐平铺少很多「同一棵树重复」的感觉
+            local x = i * TS + ((j % 2) * math.floor(TS / 2))
+            local y = j * TS
+            local inside = x >= 0 and x + TS <= SceneUI.WORLD_W
+                and y >= 0 and y + TS <= SceneUI.WORLD_H
+            if not inside then
+                local h = (i * 73856093 + j * 19349663) % 1024
+                local fx = (h % 2) == 1
+                local fy = (math.floor(h / 2) % 2) == 1
+                DrawBgPiece(img, FOREST_SX, FOREST_SY, FOREST_TILE, FOREST_TILE,
+                    x, y, FOREST_DRAW, FOREST_DRAW, fx, fy)
+            end
+        end
+    end
+    -- 整体压暗：世界外是「看到的密林」而不是主角站的地方，压低对比度后
+    -- 接缝和重复都不显眼，再往外接 DrawEdgeFade 的渐黑。
+    nvgBeginPath(S.ctx)
+    nvgRect(S.ctx, vx, vy, vw, vh)
+    nvgFillColor(S.ctx, nvgRGBA(10, 24, 15, 96))
+    nvgFill(S.ctx)
+end
+
+--- 世界外的过渡：跨过边界的柔和雾幕
 -- 渐变从「世界内侧 INNER」一直延伸到「世界外 reach」，两侧同一个斜率，
 -- 所以世界边界上没有亮度突变，不会出现一道竖线/横线（也不会出现灰色框）。
 local function DrawEdgeFade(vx, vy, vw, vh, left, right, top, bottom)
     local ctx = S.ctx
     local R, G, B = 10, 22, 14
-    local CLEAR, DARK = 0, 150
+    local CLEAR, DARK = 0, 255
     local W, H = SceneUI.WORLD_W, SceneUI.WORLD_H
-    local reach, inner = 460, 120
+    -- reach 必须大于「视野能越出世界的最大距离」（横向约 610、纵向约 350），
+    -- 否则渐变会在视野中间就停住，外面又亮回来 —— 那就是一道断层。
+    local reach, inner = 700, 240
 
     local function fadeRect(x, y, w, h, gx1, gy1, gx2, gy2, a1, a2)
         if w <= 0 or h <= 0 then return end
@@ -624,7 +773,7 @@ local function DrawEdgeFade(vx, vy, vw, vh, left, right, top, bottom)
     end
 end
 
---- 把整张背景铺满可视区域：世界内 1:1，世界外用镜像延伸 + 边缘渐变（不出现灰边）
+--- 把整张背景铺满可视区域：世界内 1:1，世界外是连续树林（不再镜像整张图）
 local function DrawBackdrop(vx, vy, vw, vh)
     local img = Art.Get("art/home_bg.jpg")
     local W, H = SceneUI.WORLD_W, SceneUI.WORLD_H
@@ -636,21 +785,15 @@ local function DrawBackdrop(vx, vy, vw, vh)
         return
     end
 
+    -- 先铺外圈树林（会盖到世界内，下一步被主图盖回来，跨界就不会有缝）
+    DrawForestTiles(img, vx, vy, vw, vh)
+    -- 世界本体 1:1
     DrawBgPiece(img, 0, 0, W, H, 0, 0, W, H, false, false)
 
     local left = vx < 0
     local right = vx + vw > W
     local top = vy < 0
     local bottom = vy + vh > H
-
-    if left then DrawBgPiece(img, 0, 0, W, H, -W, 0, W, H, true, false) end
-    if right then DrawBgPiece(img, 0, 0, W, H, W, 0, W, H, true, false) end
-    if top then DrawBgPiece(img, 0, 0, W, H, 0, -H, W, H, false, true) end
-    if bottom then DrawBgPiece(img, 0, 0, W, H, 0, H, W, H, false, true) end
-    if left and top then DrawBgPiece(img, 0, 0, W, H, -W, -H, W, H, true, true) end
-    if left and bottom then DrawBgPiece(img, 0, 0, W, H, -W, H, W, H, true, true) end
-    if right and top then DrawBgPiece(img, 0, 0, W, H, W, -H, W, H, true, true) end
-    if right and bottom then DrawBgPiece(img, 0, 0, W, H, W, H, W, H, true, true) end
 
     if left or right or top or bottom then
         DrawEdgeFade(vx, vy, vw, vh, left, right, top, bottom)
@@ -663,7 +806,8 @@ end
 -- 顶部与左侧标尺（世界坐标数字）、寻路终点标记、角色脚底十字准星与实时坐标。
 local GRID_MINOR = 50
 local GRID_MAJOR = 250
-local RULER_STEP = 250
+local RULER_STEP = 50        -- 刻度线每 50 一格
+local RULER_LABEL = 250      -- 数字每 250 标一次（50 一格全标会糊成一片）
 local RULER_TOP_H = 18
 local RULER_LEFT_W = 56
 
@@ -749,39 +893,48 @@ local function DrawRulers(vx, vy, vw, vh, camX, camY)
     nvgFillColor(ctx, nvgRGBA(8, 12, 20, 185))
     nvgFill(ctx)
 
-    local tickCol = nvgRGBA(150, 226, 255, 150)
+    local tickCol = nvgRGBA(150, 226, 255, 190)
     local tickColHot = nvgRGBA(190, 240, 255, 235)
 
-    -- 顶部：世界 X
-    for wx = math.floor(camX / RULER_STEP) * RULER_STEP, camX + vw, RULER_STEP do
+    -- 顶部：世界 X（刻度 50 一格；每 250 标数字，1000 的倍数加长）
+    local z = SceneUI.ZoomLevel()
+    for wx = math.floor(camX / RULER_STEP) * RULER_STEP, camX + vw / z, RULER_STEP do
         if wx >= 0 and wx <= SceneUI.WORLD_W then
-            local sx = wx - camX
+            local sx = (wx - camX) * z
             if sx >= vx + RULER_LEFT_W + 12 then
                 local hot = (wx % 1000 == 0)
+                local major = (wx % RULER_LABEL == 0)
+                local len = hot and 15 or (major and 10 or 6)
                 nvgBeginPath(ctx)
-                nvgMoveTo(ctx, sx + 0.5, vy + RULER_TOP_H - (hot and 10 or 6))
+                nvgMoveTo(ctx, sx + 0.5, vy + RULER_TOP_H - len)
                 nvgLineTo(ctx, sx + 0.5, vy + RULER_TOP_H)
                 nvgStrokeColor(ctx, hot and tickColHot or tickCol)
                 nvgStrokeWidth(ctx, 1)
                 nvgStroke(ctx)
-                UI.Text(sx + 3, vy + 3, 10, tostring(wx), { 178, 232, 255, 225 })
+                if major then
+                    UI.Text(sx + 3, vy + 3, 10, tostring(wx), { 178, 232, 255, 225 })
+                end
             end
         end
     end
 
     -- 左侧：世界 Y
-    for wy = math.floor(camY / RULER_STEP) * RULER_STEP, camY + vh, RULER_STEP do
+    for wy = math.floor(camY / RULER_STEP) * RULER_STEP, camY + vh / z, RULER_STEP do
         if wy >= 0 and wy <= SceneUI.WORLD_H then
-            local sy = wy - camY
+            local sy = (wy - camY) * z
             if sy >= vy + RULER_TOP_H + 10 then
                 local hot = (wy % 1000 == 0)
+                local major = (wy % RULER_LABEL == 0)
+                local len = hot and 15 or (major and 10 or 6)
                 nvgBeginPath(ctx)
-                nvgMoveTo(ctx, vx + RULER_LEFT_W - (hot and 10 or 6), sy + 0.5)
+                nvgMoveTo(ctx, vx + RULER_LEFT_W - len, sy + 0.5)
                 nvgLineTo(ctx, vx + RULER_LEFT_W, sy + 0.5)
                 nvgStrokeColor(ctx, hot and tickColHot or tickCol)
                 nvgStrokeWidth(ctx, 1)
                 nvgStroke(ctx)
-                UI.Text(vx + 5, sy - 5, 10, tostring(wy), { 178, 232, 255, 205 })
+                if major then
+                    UI.Text(vx + 5, sy - 5, 10, tostring(wy), { 178, 232, 255, 205 })
+                end
             end
         end
     end
@@ -790,42 +943,54 @@ local function DrawRulers(vx, vy, vw, vh, camX, camY)
     UI.Text(vx + 5, vy + RULER_TOP_H + 3, 10, "Y", S.col.cyan)
 end
 
---- 屏幕空间：角色脚底十字准星 + 左上角实时坐标读数
+--- 屏幕空间：鼠标十字准星 + 左上角鼠标实时世界坐标
 local function DrawHeroCoords(camX, camY, vx, vy)
-    local sc = scene()
     local ctx = S.ctx
-    local sx, sy = sc.wx - camX, sc.wy - camY
+    local hx = (S.hover and S.hover.x) or 0
+    local hy = (S.hover and S.hover.y) or 0
+    local z = SceneUI.ZoomLevel()
+    local mx, my = hx / z + camX, hy / z + camY   -- 屏幕坐标 / 缩放 + 相机 = 世界坐标
+    local sx, sy = hx, hy                       -- 准星画在屏幕设计坐标上
 
-    nvgBeginPath(ctx)
-    nvgMoveTo(ctx, sx - 26, sy + 0.5)
-    nvgLineTo(ctx, sx + 26, sy + 0.5)
-    nvgMoveTo(ctx, sx + 0.5, sy - 34)
-    nvgLineTo(ctx, sx + 0.5, sy + 8)
-    nvgStrokeColor(ctx, nvgRGBA(120, 226, 255, 110))
-    nvgStrokeWidth(ctx, 1)
-    nvgStroke(ctx)
+    if mx >= 0 and mx <= SceneUI.WORLD_W and my >= 0 and my <= SceneUI.WORLD_H then
+        nvgBeginPath(ctx)
+        nvgMoveTo(ctx, sx - 14, sy + 0.5)
+        nvgLineTo(ctx, sx + 14, sy + 0.5)
+        nvgMoveTo(ctx, sx + 0.5, sy - 14)
+        nvgLineTo(ctx, sx + 0.5, sy + 14)
+        nvgStrokeColor(ctx, nvgRGBA(120, 226, 255, 150))
+        nvgStrokeWidth(ctx, 1.4)
+        nvgStroke(ctx)
+    end
 
-    -- 读数放左上角（放在头顶会和交互提示气泡叠在一起）
-    local label = string.format("角色  x %d   y %d", math.floor(sc.wx), math.floor(sc.wy))
-    local w = 156
+    -- 读数放左上角、压到顶部 HUD 按钮下面（放在按钮那一排会被盖住）
+    local label = string.format("鼠标  x %d   y %d", math.floor(mx), math.floor(my))
+    local w = 172
     local bx = vx + RULER_LEFT_W + 8
-    local by = vy + RULER_TOP_H + 8
+    local by = vy + 58
     UI.Panel(bx, by, w, 22, 7, { 8, 14, 22, 210 }, S.col.cyan, 1)
     UI.Text(bx + w / 2, by + 11, 11, label, S.col.cyan, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
 end
 
 -- ---------------------------------------------------------------- 绘制：角色
+--- 主城小人：直接用关卡里的职业图集（idle / walk 两行）。
+--- 形象跟着当前职业走（角色面板切职业就换），也可以用 S.heroClass 单独指定。
 local function DrawHero()
     local sc = scene()
-    local set = sc.moving and HERO.walk or HERO.idle
-    local idx = sc.moving and sc.frame or 0
-    local a = set.anchors[idx + 1] or set.anchors[1]
-    local k = HERO.charH / set.unitH
-    local flip = sc.facing < 0
-    local anchorX = flip and (set.fw - a[1]) or a[1]
-    local dw, dh = set.fw * k, set.fh * k
-    local x = sc.wx - anchorX * k
-    local y = sc.wy - a[2] * k
+    local classId = S.heroClass
+    if not classId then
+        local ok, id = pcall(Save.ActiveClass, S.data)
+        classId = ok and id or nil
+    end
+    classId = classId or Config.PlayerClass or "swordsman"
+    if classId ~= "swordsman" and classId ~= "spearman"
+        and classId ~= "ranger" and classId ~= "mage" then
+        classId = "swordsman"
+    end
+    local action = sc.moving and "walk" or "idle"
+    local row = CharArt.RowOf(classId, action)
+    local fps = sc.moving and 10 or 8
+    local frame = math.floor(S.time * fps) % CharArt.FRAMES + 1
 
     -- 影子
     nvgBeginPath(S.ctx)
@@ -833,14 +998,71 @@ local function DrawHero()
     nvgFillColor(S.ctx, nvgRGBA(0, 0, 0, 85))
     nvgFill(S.ctx)
 
-    local ok = Art.DrawFrame(set.path, idx * set.fw, 0, set.fw, set.fh,
-        x, y, dw, dh, 1, flip)
+    local ok = CharArt.Draw(classId, row, frame, sc.wx, sc.wy, sc.facing < 0, 1)
     if not ok then
         UI.Circle(sc.wx, sc.wy - HERO.charH / 2, 18, S.col.cyan)
     end
 end
 
 -- ---------------------------------------------------------------- 绘制：交互点
+--- 直接拿地图上的图形当按钮的物件（比如运动之泉的蓝水晶）：
+--- 不另做圆形图标，鼠标移上去让晶体自己发光，点图形本体就能交互。
+local function DrawGroundSpot(sp, camX, camY, withInput, pulse, inRange)
+    local g = sp.ground
+    local c = sp.color
+    local z = SceneUI.ZoomLevel()
+    local bx, by, bw, bh = shapeBBox(g)
+    local sx, sy = (bx - camX) * z, (by - camY) * z
+    local hovered = withInput and S.hover
+    if hovered then
+        if g.pts then
+            -- 多边形范围：把鼠标换算回世界坐标再判
+            hovered = pointInPoly(S.hover.x / z + camX, S.hover.y / z + camY, g.pts)
+        else
+            hovered = S.hover.x >= sx and S.hover.x <= sx + bw * z
+                and S.hover.y >= sy and S.hover.y <= sy + bh * z
+        end
+    end
+
+    -- 鼠标移上去：高亮由 DrawSpotHighlight 统一画（描 ground 轮廓，在遮挡层之后）
+
+    -- 名字平时不挂（免得压角色/顶 HUD），悬停或走近时才出现在物件上方
+    if hovered or inRange then
+        local cx = bx + bw / 2
+        local nameW = 84
+        UI.Panel(cx - nameW / 2, by - 26, nameW, 20, 7, { 20, 17, 30, 210 }, nil, 0)
+        UI.Text(cx, by - 23, 12, sp.name, hovered and c or S.col.text,
+            NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
+    end
+
+    if withInput then
+        UI.Region("scene_spot_body_" .. sp.id, sx, sy, bw * z, bh * z, function()
+            local ddx, ddy = scene().wx - sp.x, scene().wy - sp.y
+            if ddx * ddx + ddy * ddy <= (sp.r + 86) * (sp.r + 86) then
+                SceneUI.Interact()
+            else
+                local ax, ay = nearestFree(sp.x, sp.y + sp.r + 60, 220)
+                if ax and SceneUI.WalkTo(ax, ay, sp.id) then
+                    -- 走过去后由 AutoInteract 打开面板
+                else
+                    UI.SetToast("那边走不过去", 1.2)
+                end
+            end
+        end, true, { press = true, selfHover = true })
+
+        if inRange then
+            -- 操作提示固定钉在屏幕底部中央（世界坐标按 1/z 换算，屏幕上大小不变）
+            local tx = camX + (VIEW_W / 2) / z
+            local ty = camY + (VIEW_H - 148) / z
+            UI.Panel(tx - 112 / z, ty, 224 / z, 32 / z, 9 / z, { 24, 20, 36, 238 }, c, 1)
+            UI.Text(tx, ty + 16 / z, 12 / z, "按 E / 点这里：" .. sp.hint, S.col.text,
+                NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+            UI.Region("scene_spot_" .. sp.id, VIEW_W / 2 - 112, VIEW_H - 148, 224, 32,
+                function() SceneUI.Interact() end, true, { selfHover = true })
+        end
+    end
+end
+
 local function DrawSpots(camX, camY, withInput)
     local sc = scene()
     for _, sp in ipairs(SPOTS) do
@@ -848,10 +1070,16 @@ local function DrawSpots(camX, camY, withInput)
         local inRange = dx * dx + dy * dy <= (sp.r + 86) * (sp.r + 86)
         local pulse = 0.5 + 0.5 * math.sin(S.time * 2.2)
 
-        -- 设计坐标（悬停判定与点击区域都用设计坐标）
-        local sx, sy = sp.x - camX, sp.y - camY
-        local hovered = withInput and S.hover and S.hover.x >= sx - sp.r and S.hover.x <= sx + sp.r
-            and S.hover.y >= sy - sp.r and S.hover.y <= sy + sp.r
+        if sp.ground then
+            DrawGroundSpot(sp, camX, camY, withInput, pulse, inRange)
+        else
+
+        -- 屏幕坐标（悬停判定与点击区域都用屏幕坐标，按缩放换算）
+        local z = SceneUI.ZoomLevel()
+        local sx, sy = (sp.x - camX) * z, (sp.y - camY) * z
+        local rr = sp.r * z
+        local hovered = withInput and S.hover and S.hover.x >= sx - rr and S.hover.x <= sx + rr
+            and S.hover.y >= sy - rr and S.hover.y <= sy + rr
         local grow = hovered and 1.08 or 1
         local r = sp.r * grow
         local alpha = hovered and 255 or 232
@@ -859,7 +1087,7 @@ local function DrawSpots(camX, camY, withInput)
         UI.Circle(sp.x, sp.y, r + 10 + pulse * 6, { sp.color[1], sp.color[2], sp.color[3], 40 })
         UI.Circle(sp.x, sp.y, r, { 66, 56, 96, alpha }, sp.color, hovered and 3 or 2)
         UI.Circle(sp.x, sp.y, r - 6, { 44, 38, 66, 200 })
-        -- 有贴图就用贴图当入口图标（泉 = 背景图里泉水那块裁成的圆形勋章）；缺贴图退回单字
+        -- 有贴图就用贴图当入口图标；缺贴图退回单字
         local drewArt = false
         if sp.art then
             local sz = (r - 6) * 2
@@ -874,7 +1102,7 @@ local function DrawSpots(camX, camY, withInput)
         UI.Text(sp.x, sp.y + r + 8, 12, sp.name, S.col.text, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
 
         if withInput then
-            UI.Region("scene_spot_body_" .. sp.id, sx - r, sy - r, r * 2, r * 2, function()
+            UI.Region("scene_spot_body_" .. sp.id, sx - rr, sy - rr, rr * 2, rr * 2, function()
                 local ddx, ddy = sc.wx - sp.x, sc.wy - sp.y
                 if ddx * ddx + ddy * ddy <= (sp.r + 86) * (sp.r + 86) then
                     SceneUI.Interact()
@@ -892,9 +1120,10 @@ local function DrawSpots(camX, camY, withInput)
                 UI.Panel(sp.x - 112, sp.y - sp.r - 58, 224, 32, 9, { 24, 20, 36, 238 }, sp.color, 1)
                 UI.Text(sp.x, sp.y - sp.r - 42, 12, "按 E / 点这里：" .. sp.hint, S.col.text,
                     NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
-                UI.Region("scene_spot_" .. sp.id, sx - 112, sy - sp.r - 58, 224, 32,
+                UI.Region("scene_spot_" .. sp.id, sx - 112, sy - rr - 58, 224, 32,
                     function() SceneUI.Interact() end, true, { selfHover = true })
             end
+        end
         end
     end
 end
@@ -972,23 +1201,247 @@ local function DrawHUD()
 end
 
 -- ---------------------------------------------------------------- 调试：碰撞盒
-SceneUI.debugBoxes = false
+-- 和网格一起由 G 键切换（见 ToggleGrid），默认跟网格一样开着
+SceneUI.debugBoxes = true
+
+--- 调试：把碰撞箱逐条打出来（编号 / 名称 / 坐标），删的时候对照用
+function SceneUI.DumpObstacles()
+    print("[box] total " .. #OBSTACLES)
+    for _, o in ipairs(OBSTACLES) do
+        local x, y, w, h = shapeBBox(o)
+        print(string.format("[box] %-3s %-10s %s x %4d y %4d w %4d h %4d",
+            o.tag or "?", o.name or "", o.pts and "poly" or "rect", x, y, w, h))
+    end
+end
+
+--- 建筑遮挡层（数据）：房子/石门的贴图单独画在人物之后。
+--- 人物脚底走到墙基（baseY）上方时就算「在建筑后面」，被这层挡住；站在前面则正常显示。
+--- 规则（Y 定的）：只追加，不替换、不删减。
+local OCCLUDERS = {
+    -- 营地房子（第一批画的那块矩形）
+    { x = 708, y = 172, w = 424, h = 260, baseY = 432 },
+    -- 第二批：多边形轮廓
+    { baseY = 316, pts = { 704, 180, 704, 84, 712, 76, 736, 76, 748, 84, 748, 96, 768, 96, 768, 92, 836, 92, 836, 96, 996, 96, 996, 84, 1008, 76, 1028, 76, 1036, 84, 1036, 144, 1048, 144, 1048, 116, 1116, 116, 1116, 148, 1140, 164, 1140, 220, 1132, 220, 1132, 316, 708, 308 } },
+    { baseY = 516, pts = { 1632, 204, 1656, 204, 1756, 160, 1828, 120, 1828, 104, 1856, 104, 1856, 120, 1968, 184, 1968, 448, 1984, 456, 1984, 516, 1656, 516, 1652, 428, 1636, 428, 1636, 400, 1624, 392 } },
+    { baseY = 584, pts = { 1512, 536, 1512, 584, 1572, 584, 1572, 536 } },
+    { baseY = 932, pts = { 1144, 888, 1144, 932, 1540, 932, 1540, 884 } },
+    { baseY = 1180, pts = { 1164, 1000, 1164, 1176, 1496, 1180, 1496, 1000, 1400, 952, 1260, 952 } },
+    { baseY = 800, pts = { 1788, 796, 1788, 752, 1820, 752, 1820, 712, 1944, 712, 1944, 752, 1972, 752, 1972, 800 } },
+    -- 第三批
+    { baseY = 464, pts = { 1236, 416, 1236, 436, 1256, 452, 1272, 460, 1296, 464, 1316, 452, 1336, 448, 1352, 440, 1348, 416, 1356, 400, 1352, 380, 1336, 380, 1332, 368, 1320, 368, 1320, 348, 1304, 348, 1300, 356, 1284, 356, 1272, 344, 1264, 352, 1256, 368, 1248, 372, 1248, 388, 1232, 388 } },
+    { baseY = 864, pts = { 1448, 776, 1464, 768, 1472, 768, 1476, 780, 1488, 784, 1496, 788, 1496, 804, 1492, 808, 1500, 812, 1500, 824, 1492, 828, 1500, 832, 1500, 844, 1492, 852, 1480, 852, 1476, 860, 1460, 860, 1448, 852, 1440, 860, 1428, 864, 1416, 860, 1400, 836, 1400, 828, 1396, 824, 1396, 816, 1388, 812, 1392, 800, 1396, 800, 1404, 788, 1420, 784, 1420, 772 } },
+    { baseY = 852, pts = { 1564, 772, 1548, 780, 1548, 792, 1564, 804, 1560, 820, 1568, 824, 1568, 832, 1580, 828, 1584, 836, 1596, 832, 1596, 828, 1604, 828, 1604, 832, 1616, 836, 1616, 824, 1632, 832, 1640, 816, 1652, 816, 1656, 808, 1656, 792, 1664, 780, 1644, 764, 1644, 752, 1632, 744, 1620, 748, 1608, 740, 1600, 740, 1600, 748, 1592, 740, 1584, 744, 1584, 752, 1568, 752, 1564, 756 } },
+    -- 第四批
+    { baseY = 1156, pts = { 1544, 1064, 1560, 1068, 1568, 1080, 1572, 1084, 1572, 1104, 1576, 1100, 1576, 1152, 1524, 1156, 1524, 1100, 1528, 1100, 1528, 1084, 1536, 1084 } },
+    { x = 1016, y = 800, w = 80, h = 104, baseY = 904 },
+    { x = 780,  y = 804, w = 80, h = 104, baseY = 908 },
+}
+
+--- 编辑器用：把当前运行时的碰撞箱 / 遮挡层导出成形状列表（打开编辑器时载入）
+---@return table, table
+function SceneUI.ExportShapes()
+    local function copy(list)
+        local out = {}
+        for _, o in ipairs(list) do
+            if o.pts then
+                local pts = {}
+                for i = 1, #o.pts do pts[i] = o.pts[i] end
+                out[#out + 1] = { pts = pts }
+            else
+                out[#out + 1] = { x = o.x, y = o.y, w = o.w, h = o.h }
+            end
+        end
+        return out
+    end
+    return copy(OBSTACLES), copy(OCCLUDERS)
+end
+
+--- 编辑器用：关掉编辑器时把画好的形状直接换回运行时（立即生效，不用重启、不用手动贴代码）
+---@param collisionList table
+---@param occluderList table
+function SceneUI.ApplyEditorShapes(collisionList, occluderList)
+    local function rebuild(src)
+        local out = {}
+        for i, sh in ipairs(src) do
+            if sh.pts then
+                out[#out + 1] = {
+                    name = string.format("编辑%02d", i), pts = sh.pts,
+                    baseY = (function()
+                        local y1 = -math.huge
+                        for k = 2, #sh.pts, 2 do if sh.pts[k] > y1 then y1 = sh.pts[k] end end
+                        return y1
+                    end)(),
+                }
+            else
+                out[#out + 1] = {
+                    name = string.format("编辑%02d", i), x = sh.x, y = sh.y, w = sh.w, h = sh.h,
+                    baseY = sh.y + sh.h,
+                }
+            end
+        end
+        return out
+    end
+    for i = #OBSTACLES, 1, -1 do OBSTACLES[i] = nil end
+    for _, o in ipairs(rebuild(collisionList)) do OBSTACLES[#OBSTACLES + 1] = o end
+    for i = 1, #OBSTACLES do OBSTACLES[i].tag = tostring(i) end
+
+    for i = #OCCLUDERS, 1, -1 do OCCLUDERS[i] = nil end
+    for _, o in ipairs(rebuild(occluderList)) do OCCLUDERS[#OCCLUDERS + 1] = o end
+end
+
+--- 画一个形状的轮廓（矩形或多边形），debug 用
+local function debugShapePath(o, x, y, w, h)
+    if o.pts then
+        nvgBeginPath(S.ctx)
+        nvgMoveTo(S.ctx, o.pts[1], o.pts[2])
+        for i = 3, #o.pts, 2 do nvgLineTo(S.ctx, o.pts[i], o.pts[i + 1]) end
+        nvgClosePath(S.ctx)
+    else
+        nvgBeginPath(S.ctx)
+        nvgRect(S.ctx, x, y, w, h)
+    end
+end
+
+--- 编号小牌
+local function debugTag(bx, by, label, col)
+    local bw, bh = 26, 15
+    nvgBeginPath(S.ctx)
+    nvgRect(S.ctx, bx, by, bw, bh)
+    nvgFillColor(S.ctx, nvgRGBA(12, 10, 18, 210))
+    nvgFill(S.ctx)
+    nvgStrokeColor(S.ctx, nvgRGBA(col[1], col[2], col[3], 210))
+    nvgStrokeWidth(S.ctx, 1)
+    nvgStroke(S.ctx)
+    UI.Text(bx + bw / 2, by + bh / 2 + 1, 10, label, { col[1], col[2], col[3] },
+        NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+end
 
 function SceneUI.DrawDebug()
+    -- 碰撞箱（红）
+    local seen = {}
     for _, o in ipairs(OBSTACLES) do
-        nvgBeginPath(S.ctx)
-        nvgRect(S.ctx, o.x, o.y, o.w, o.h)
+        local x, y, w, h = shapeBBox(o)
+        debugShapePath(o, x, y, w, h)
         nvgFillColor(S.ctx, nvgRGBA(255, 60, 60, 42))
         nvgFill(S.ctx)
         nvgStrokeColor(S.ctx, nvgRGBA(255, 90, 90, 200))
         nvgStrokeWidth(S.ctx, 2)
         nvgStroke(S.ctx)
+        if o.tag and not seen[o.tag] then
+            seen[o.tag] = true
+            debugTag(x + 2, y + 2, o.tag, { 255, 228, 150 })
+        end
     end
+
+    -- 遮挡层（蓝，编号 O1..O7）
+    for i, o in ipairs(OCCLUDERS) do
+        local x, y, w, h = shapeBBox(o)
+        debugShapePath(o, x, y, w, h)
+        nvgFillColor(S.ctx, nvgRGBA(90, 170, 255, 30))
+        nvgFill(S.ctx)
+        nvgStrokeColor(S.ctx, nvgRGBA(110, 190, 255, 210))
+        nvgStrokeWidth(S.ctx, 2)
+        nvgStroke(S.ctx)
+        -- baseY 画一条横线，标出「脚底到这条线以上就会被遮住」
+        local baseY = o.baseY or (y + h)
+        nvgBeginPath(S.ctx)
+        nvgMoveTo(S.ctx, x, baseY)
+        nvgLineTo(S.ctx, x + w, baseY)
+        nvgStrokeColor(S.ctx, nvgRGBA(110, 190, 255, 140))
+        nvgStrokeWidth(S.ctx, 1)
+        nvgStroke(S.ctx)
+        debugTag(x + 2, y + 2, "O" .. i, { 170, 215, 255 })
+    end
+
     local sc = scene()
     nvgBeginPath(S.ctx)
     nvgRect(S.ctx, sc.wx - FOOT_HW, sc.wy - FOOT_HH, FOOT_HW * 2, FOOT_HH)
     nvgFillColor(S.ctx, nvgRGBA(60, 255, 120, 120))
     nvgFill(S.ctx)
+end
+
+--- 建筑遮挡层：房子/石门的贴图单独画在人物之后。
+--- 人物脚底走到墙基（baseY）上方时就算「在建筑后面」，被这层挡住；站在前面则正常显示。
+--- 2026-11-28 这批是「碰撞编辑器」里画完导出的（.tmp/collision_edit.lua 的 OCCLUDER_BLOCKS），
+--- baseY = y + h。要改就按 B 打开编辑器重画。
+-- 规则同上：只追加，不替换、不删减。
+-- （定义放在 DrawDebug 之前，G 键才能连遮挡层一起画出来）
+
+local function DrawOccluders()
+    local sc = scene()
+    local img = Art.Get("art/home_bg.jpg")
+    if not img then return end
+    local iw, ih = Art.Size(img)
+    for _, o in ipairs(OCCLUDERS) do
+        local x, y, w, h = shapeBBox(o)
+        local baseY = o.baseY or (y + h)
+        -- 判定留 8px 缓冲：人物脚底还要算上脚下那圈影子，否则影子会露一截在墙外
+        if sc.wx >= x - 20 and sc.wx <= x + w + 20 and sc.wy <= baseY + 8 then
+            if o.pts then
+                -- 多边形：拿同一张底图当 pattern 填进多边形路径
+                local pts = o.pts
+                nvgBeginPath(S.ctx)
+                nvgMoveTo(S.ctx, pts[1], pts[2])
+                for i = 3, #pts, 2 do nvgLineTo(S.ctx, pts[i], pts[i + 1]) end
+                nvgClosePath(S.ctx)
+                local paint = nvgImagePattern(S.ctx, 0, 0, iw, ih, 0, img, 1)
+                nvgFillPaint(S.ctx, paint)
+                nvgFill(S.ctx)
+            else
+                DrawBgPiece(img, x, y, w, h, x, y, w, h, false, false)
+            end
+        end
+    end
+end
+
+--- 调试：给一个世界坐标，返回命中的交互点 id（没有就 nil）
+function SceneUI.HitSpot(wx, wy)
+    for _, sp in ipairs(SPOTS) do
+        local g = sp.ground
+        if g then
+            if g.pts then
+                if pointInPoly(wx, wy, g.pts) then return sp.id end
+            elseif wx >= g.x and wx <= g.x + g.w and wy >= g.y and wy <= g.y + g.h then
+                return sp.id
+            end
+        end
+    end
+    return nil
+end
+
+--- hover 高亮：把 ground 的整个形状染亮（只填充、不描边），画在遮挡层之后。
+local function DrawSpotHighlight(camX, camY)
+    if not S.hover then return end
+    local z = SceneUI.ZoomLevel()
+    for _, sp in ipairs(SPOTS) do
+        local g = sp.ground
+        if g then
+            local hovered
+            if g.pts then
+                hovered = pointInPoly(S.hover.x / z + camX, S.hover.y / z + camY, g.pts)
+            else
+                local bx, by, bw, bh = shapeBBox(g)
+                local sx, sy = (bx - camX) * z, (by - camY) * z
+                hovered = S.hover.x >= sx and S.hover.x <= sx + bw * z
+                    and S.hover.y >= sy and S.hover.y <= sy + bh * z
+            end
+            if hovered then
+                local c = sp.color
+                nvgBeginPath(S.ctx)
+                if g.pts then
+                    for i = 1, #g.pts, 2 do
+                        if i == 1 then nvgMoveTo(S.ctx, g.pts[i], g.pts[i + 1])
+                        else nvgLineTo(S.ctx, g.pts[i], g.pts[i + 1]) end
+                    end
+                    nvgClosePath(S.ctx)
+                else
+                    nvgRect(S.ctx, g.x, g.y, g.w, g.h)
+                end
+                nvgFillColor(S.ctx, nvgRGBA(c[1], c[2], c[3], 135))
+                nvgFill(S.ctx)
+            end
+        end
+    end
 end
 
 -- ---------------------------------------------------------------- 绘制：主体
@@ -997,24 +1450,32 @@ end
 function SceneUI.DrawWorld(opts)
     opts = opts or {}
     local camX, camY = SceneUI.Camera()
+    local z = SceneUI.ZoomLevel()
 
     -- 物理屏幕在设计坐标里的范围（letterbox 也算进来，杜绝灰边）
     local vl, vt, vw, vh = UI.ViewRect()
+    -- 换成世界尺度的可视矩形
+    local wl, wt, ww, wh = camX + vl / z, camY + vt / z, vw / z, vh / z
 
     nvgSave(S.ctx)
+    nvgScale(S.ctx, z, z)
     nvgTranslate(S.ctx, -camX, -camY)
-    nvgScissor(S.ctx, camX + vl, camY + vt, vw, vh)
+    nvgScissor(S.ctx, wl, wt, ww, wh)
 
-    DrawBackdrop(camX + vl, camY + vt, vw, vh)
+    DrawBackdrop(wl, wt, ww, wh)
     local gridOn = GridOn()
     if gridOn then
-        DrawGrid(camX + vl, camY + vt, vw, vh)
-        DrawAxes(camX + vl, camY + vt, vw, vh)
+        DrawGrid(wl, wt, ww, wh)
+        DrawAxes(wl, wt, ww, wh)
     end
     DrawWalkTarget()
     DrawSpots(camX, camY, opts.input ~= false)
     DrawHero()
-    if SceneUI.debugBoxes then SceneUI.DrawDebug() end
+    DrawOccluders()
+    DrawSpotHighlight(camX, camY)
+    -- 碰撞编辑器打开时把调试红框让开，免得和正在画的框糊在一起
+    local editing = S.collEdit and S.collEdit.on
+    if SceneUI.debugBoxes and not editing then SceneUI.DrawDebug() end
 
     nvgRestore(S.ctx)
 
@@ -1059,11 +1520,12 @@ function SceneUI.DrawPanelBack()
     end, { fontSize = 13, radius = 8, fill = { 40, 116, 74, 255 }, stroke = S.col.green })
 end
 
---- 网格开关（G 键）
+--- 网格 / 坐标 / 碰撞箱开关（G 键）：三个一起切
 function SceneUI.ToggleGrid()
     local sc = scene()
     sc.grid = not sc.grid
-    UI.SetToast(sc.grid and "网格 / 坐标：开" or "网格 / 坐标：关", 1.2)
+    SceneUI.debugBoxes = sc.grid
+    UI.SetToast(sc.grid and "网格 / 坐标 / 碰撞箱：开" or "网格 / 坐标 / 碰撞箱：关", 1.2)
 end
 
 return SceneUI
