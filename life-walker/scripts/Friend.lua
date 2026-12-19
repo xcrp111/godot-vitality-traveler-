@@ -585,6 +585,10 @@ function Friend.AddReal(data, uid, name)
         local okUid, v = pcall(GetUserId)
         if okUid then myUid = v end
     end
+    if myUid == nil and clientCloud then
+        local okC, v = pcall(function() return clientCloud.userId end)
+        if okC then myUid = v end
+    end
     if myUid and tostring(myUid) == sUid then return false, "这是你自己的 user_id" end
     if #fr.list >= Friend.MAX_FRIENDS then
         return false, string.format("好友已满（%d 人）", Friend.MAX_FRIENDS)

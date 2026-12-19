@@ -30,7 +30,7 @@ local function drawHeader()
     UI.Text(130, 66, 28, "生命行者公会", S.col.text)
     UI.Text(130, 100, 13,
         "公会 Lv." .. Guild.Level(S.data) .. "/" .. Guild.MAX_LEVEL
-        .. " · 离线公会：成员与战报由本地模拟，贡献币 / 经验 / 科技真实生效", S.col.dim)
+        .. (GuildClient.guild and (" · 联机公会「" .. tostring(GuildClient.guild.name) .. "」") or " · 离线公会：成员与战报由本地模拟，贡献币 / 经验 / 科技真实生效"), S.col.dim)
 
     UI.Panel(880, 62, 270, 56, 12, S.col.panel2, S.col.line, 1)
     UI.Text(898, 74, 13, "贡献币", S.col.dim)
@@ -131,7 +131,7 @@ local function drawHome()
         UI.Text(698, 552, 11, "公会 ID：" .. tostring(GuildClient.guild.id)
             .. "（发给队友即可申请加入）", S.col.dim)
     else
-        UI.Text(698, 552, 11, "联机公会要在大厅「联机进入」后创建；离线时下面是本地模拟公会", S.col.dim)
+        UI.Text(698, 552, 11, "创建公会后把「公会 ID」发给队友，他们点「申请加入」输入即可；会长在「互助」页审批", S.col.dim)
     end
 
     local online = GuildClient.Available()
@@ -139,7 +139,7 @@ local function drawHome()
 
     UI.Button("guild_net_sync", 698, 568, 112, 30, "同步", function()
         if not online then
-            toast("当前离线：请从大厅「联机进入」")
+            toast("云变量未就绪：请登录 TapTap 并联网后重试")
             return
         end
         GuildClient.Sync(function(resp)
@@ -149,14 +149,14 @@ local function drawHome()
 
     UI.Button("guild_net_create", 816, 568, 112, 30, "创建公会", function()
         if not online then
-            toast("当前离线：请从大厅「联机进入」后再创建")
+            toast("云变量未就绪：请登录 TapTap 并联网后再创建")
             return
         end
         if inGuild then
             toast("你已经在「" .. tostring(GuildClient.guild.name) .. "」里了")
             return
         end
-        local nick = GuildClient.nickname or ""
+        local nick = GuildClient.NickName()
         local name = (nick ~= "" and (nick .. "的公会")) or "行者公会"
         if utf8 and utf8.len then
             while (utf8.len(name) or 0) > 12 do name = name:sub(1, -4) end
@@ -168,7 +168,7 @@ local function drawHome()
 
     UI.Button("guild_net_join", 934, 568, 112, 30, "申请加入", function()
         if not online then
-            toast("当前离线：请从大厅「联机进入」后再申请")
+            toast("云变量未就绪：请登录 TapTap 并联网后再申请")
             return
         end
         if inGuild then
@@ -181,7 +181,7 @@ local function drawHome()
             hint = "输入会长给你的公会 ID（形如 123456-1730000000）",
             onDone = function(value)
                 if not value or value == "" then return end
-                GuildClient.Apply(value, GuildClient.nickname or "", function(resp)
+                GuildClient.Apply(value, GuildClient.NickName(), function(resp)
                     toast(resp.ok and "申请已提交，等会长审批" or (resp.msg or "申请失败"))
                 end)
             end,
@@ -191,7 +191,7 @@ local function drawHome()
     UI.Button("guild_net_leave", 1052, 568, 92, 30,
         (online and inGuild) and "退出公会" or "重置本地公会", function()
         if online and inGuild then
-            GuildClient.Leave(GuildClient.nickname or "", function(resp)
+            GuildClient.Leave(GuildClient.NickName(), function(resp)
                 toast(resp.ok and "已退出公会" or (resp.msg or "退出失败"))
             end)
             return
@@ -524,6 +524,8 @@ end
 
 -- ---------------------------------------------------------------- 入口
 function GuildUI.Draw()
+    -- 打开公会界面时自动同步一次（内部有频率限制，单独打开界面不会被云请求刷屏）
+    if GuildClient.Poll then GuildClient.Poll(S.time or os.time()) end
     nvgBeginPath(S.ctx)
     nvgRect(S.ctx, 0, 0, Config.DESIGN_W, Config.DESIGN_H)
     nvgFillColor(S.ctx, nvgRGBA(0, 0, 0, 200))

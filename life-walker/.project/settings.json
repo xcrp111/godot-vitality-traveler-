@@ -46,8 +46,7 @@
   },
   "@runtime": {
     "multiplayer": {
-      "enabled": true,
-      "lobby_runtime": "scripts/lobby_runtime.lua"
+      "enabled": false
     }
   }
 }

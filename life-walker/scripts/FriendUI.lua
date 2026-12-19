@@ -82,8 +82,13 @@ local function DrawList(data)
     -- 在线 / 离线状态
     local netState = NetState()
     local online = netState == "online"
+    local cloudOK = (function()
+        local ok, CloudFarm = pcall(require, "CloudFarm")
+        return ok and CloudFarm and CloudFarm.Available()
+    end)()
     local stateText = netState == "online" and ("● 已连服务器　" .. tostring(FarmClient.uid or ""))
-        or (netState == "connecting" and "◐ 正在连接服务器…" or "○ 离线（本地模拟）")
+        or (netState == "connecting" and "◐ 正在连接服务器…"
+            or (cloudOK and "● 云端可用（好友农场走榜单同步）" or "○ 离线（本地模拟）"))
     if netState == "connecting" then
         stateText = string.format("◐ 正在连接服务器…（第 %d 次同步）", (S.farmNetTries or 0))
         -- 服务端自检：读服务端写进本人云变量的状态（能直接看出服务端到底跑没跑）
@@ -108,7 +113,7 @@ local function DrawList(data)
         end
     end
     UI.Text(PANEL.x + 24, PANEL.y + 74, 11, stateText,
-        netState == "online" and { 120, 220, 150 }
+        (netState == "online" or (netState ~= "connecting" and cloudOK)) and { 120, 220, 150 }
         or (netState == "connecting" and { 230, 200, 120 } or S.col.dim))
 
     local unread = Friend.Unread(data)
@@ -123,26 +128,15 @@ local function DrawList(data)
             Friend.MarkRead(data)
         end, { fontSize = 13 })
 
-    do
-        local reqN = 0
-        for _ in pairs(FarmClient.requestsIn or {}) do reqN = reqN + 1 end
-        UI.Button("friend_search_btn", PANEL.x + 24, PANEL.y + 92, 130, 30, "搜索好友", function()
-            if not FarmClient.online then
-                UI.SetToast("需要联机模式：退回大厅选「联机进入」", 2.4)
-                return
-            end
-            S.friendView = { view = "search" }
-            S.friendSearch = ""
-        end, { fontSize = 13, fill = { 40, 62, 96, 255 }, stroke = { 120, 170, 230 } })
-        UI.Button("friend_req_btn", PANEL.x + 164, PANEL.y + 92, 130, 30,
-            reqN > 0 and ("好友请求 " .. reqN) or "好友请求", function()
-                if not FarmClient.online then
-                    UI.SetToast("需要联机模式：退回大厅选「联机进入」", 2.4)
-                    return
-                end
-                S.friendView = { view = "requests" }
-            end, { fontSize = 13, fill = { 78, 62, 40, 255 }, stroke = S.col.orange })
-    end
+    UI.Button("friend_search_btn", PANEL.x + 24, PANEL.y + 92, 130, 30, "搜索玩家", function()
+        if not cloudOK then
+            UI.SetToast("云变量未就绪：请登录 TapTap 并联网后重试", 2.4)
+            return
+        end
+        S.friendView = { view = "search" }
+        S.friendSearch = ""
+        S.friendSearchRes = nil
+    end, { fontSize = 13, fill = { 40, 62, 96, 255 }, stroke = { 120, 170, 230 } })
 
     if #list == 0 then
         UI.Text(PANEL.x + PANEL.w / 2, PANEL.y + 240, 16,
@@ -438,12 +432,31 @@ local function DrawKeyboard()
         S.friendSearch = ""
     end, { fontSize = 14 })
     UI.Button("fk_go", rx, y0 + (kh + gap) * 2, 92, kh, "搜索", function()
-        local q = S.friendSearch or ""
+        local q = (S.friendSearch or ""):gsub("%s", "")
         if q == "" then
             UI.SetToast("先输入玩家 ID 或名字", 1.6)
             return
         end
-        FarmClient.Search(q)
+        local CloudFarm = require "CloudFarm"
+        if not CloudFarm.Available() then
+            UI.SetToast("云变量未就绪：请登录 TapTap 并联网后重试", 2.4)
+            return
+        end
+        local ql = q:lower()
+        S.friendSearchLoading = true
+        CloudFarm.FetchBoard(100, function(list)
+            S.friendSearchLoading = false
+            local out = {}
+            for _, item in ipairs(list or {}) do
+                local doc = item.doc or {}
+                local uid = tostring(item.userId or "")
+                local name = tostring(doc.n or "")
+                if uid == q or (name ~= "" and name:lower():find(ql, 1, true) == 1) then
+                    out[#out + 1] = { uid = uid, name = name ~= "" and name or ("玩家 " .. uid) }
+                end
+            end
+            S.friendSearchRes = out
+        end)
     end, { fontSize = 14, fill = { 40, 96, 60, 255 }, stroke = { 120, 200, 140 } })
 end
 
@@ -456,8 +469,8 @@ local function DrawSearch()
 
     DrawKeyboard()
 
-    -- 搜索结果
-    local res = FarmClient.searchResult or {}
+    -- 搜索结果（来自云端公告板）
+    local res = S.friendSearchRes or {}
     UI.Text(PANEL.x + 680, PANEL.y + 130, 14, string.format("搜索结果（%d）", #res), S.col.cyan)
     for i, r in ipairs(res) do
         local y = PANEL.y + 162 + (i - 1) * 52
@@ -467,8 +480,8 @@ local function DrawSearch()
         UI.Text(PANEL.x + 694, y + 26, 10, "ID " .. tostring(r.uid), S.col.dim)
         UI.Button("fx_add_" .. tostring(r.uid), PANEL.x + 940, y + 8, 106, 28, "加好友",
             function()
-                FarmClient.RequestFriend(r.uid)
-                UI.SetToast("已发送好友请求", 1.8)
+                local ok, msg = Friend.AddReal(S.data, r.uid, r.name)
+                UI.SetToast(msg or (ok and "已添加好友" or "添加失败"), 2.4)
             end, { fontSize = 12, fill = { 40, 96, 60, 255 }, stroke = { 120, 200, 140 } })
     end
 end
@@ -588,7 +601,7 @@ function DrawCloud(data)
 
     local CloudFarm = require "CloudFarm"
     if not CloudFarm.Available() then
-        UI.Text(PANEL.x + 24, PANEL.y + 90, 14, "当前不可用：clientCloud 未就绪（请从大厅「联机进入」）",
+        UI.Text(PANEL.x + 24, PANEL.y + 90, 14, "当前不可用：云变量未就绪（请登录 TapTap 并联网后重试）",
             { 230, 170, 130 })
         return
     end
