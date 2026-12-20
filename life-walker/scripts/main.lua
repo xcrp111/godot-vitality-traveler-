@@ -125,6 +125,14 @@ local function Boot()
         S.screen = "event"
     end
 
+    -- dev 预览：强制触发「村落 12% 掉落」（截图/回归用）。VILLAGE_PREVIEW=1 VILLAGE_LEVEL=5
+    if os and os.getenv and os.getenv("VILLAGE_PREVIEW") == "1" then
+        local Opportunity = require "Opportunity"
+        Run.Start(tonumber(os.getenv("VILLAGE_LEVEL") or "") or 5, true)
+        Opportunity.VILLAGE_DROP_CHANCE = 1
+        Run.FinishRoom()
+    end
+
     -- dev 预览：带一个上一层回响开地图（截图用）。MAP_PREVIEW=1 MAP_INHERIT=stirred|bloody|rested
     if os and os.getenv and os.getenv("MAP_PREVIEW") == "1" then
         local ActMap = require "ActMap"

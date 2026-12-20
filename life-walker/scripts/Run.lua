@@ -796,6 +796,32 @@ function Run.FinishRoom()
     local run = S.run
     if not run then return end
     run.cleared[Key(run.posR, run.posC)] = true
+    -- 村落：清完战斗房后 12% 概率「路过」，白拿一份（不占地图节点）。
+    -- 概率与内容都在 Opportunity.VILLAGE_DROP_CHANCE / RollVillageDrop，这里只负责触发。
+    local ctx, copyBack = nil, nil
+    if Run.BuildOppCtx then
+        ctx, copyBack = Run.BuildOppCtx(run)
+    end
+    local offer = ctx and Opportunity.RollVillageDrop(ctx) or nil
+    if offer then
+        local ev = { title = offer.title or "", text = offer.text or "", options = {} }
+        for i, opt in ipairs(offer.options) do
+            ev.options[i] = {
+                label = opt.label or "",
+                enabled = opt.enabled ~= false,
+                action = function()
+                    local lines = Opportunity.Resolve(ctx, offer, i)
+                    copyBack(ctx)
+                    return table.concat(lines or {}, " ")
+                end,
+            }
+        end
+        ev.result = nil
+        run.event = ev
+        run.villageDrop = true
+        S.screen = "event"
+        return
+    end
     S.screen = "map"
 end
 
@@ -1074,7 +1100,7 @@ end
 -- ---------------------------------------------------------------- 机遇 vs 旧事件（2026-12-16）
 -- 以前这里写死了两个事件；现在内容来自机遇池：Opportunity.Offer(ctx, "encounter")。
 -- 界面不变，仍是 Screens.DrawEvent（title / text / options / result 四件套）。
-local function BuildOppCtx(run)
+function Run.BuildOppCtx(run)
     local p = run.player
     local function copyBack(ctx)
         run.silver = ctx.state.silver
@@ -1116,7 +1142,7 @@ end
 function Run.OpenEvent()
     ReleaseInput()
     local run = S.run
-    local ctx, copyBack = BuildOppCtx(run)
+    local ctx, copyBack = Run.BuildOppCtx(run)
     local offer = Opportunity.Offer(ctx, "encounter")
     local ev
     if not offer then
