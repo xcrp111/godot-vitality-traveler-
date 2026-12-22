@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "product": "UrhoXRuntime",
+  "platform": "windows",
+  "version": "20261016-1025-f1b5fc6",
+  "commit": "f1b5fc62dc8176c8d83dc83738bc2e2fb9fac501",
+  "commit_short": "f1b5fc6",
+  "built_at": "2026-10-16T10:25:14Z",
+  "ci": {
+    "run_id": "38886107537",
+    "run_url": "https://github.com/taptap/urhox/actions/runs/38886107537"
+  },
+  "builder_image": "",
+  "files": [
+    {
+      "name": "UrhoXRuntime.exe",
+      "size": 29526016
+    },
+    {
+      "name": "shaderc.dll",
+      "size": 6707200
+    },
+    {
+      "name": "d3dcompiler_47.dll",
+      "size": 4741488
+    },
+    {
+      "name": "Autoload/Data.pak",
+      "size": 7157340
+    },
+    {
+      "name": "Autoload/CoreData.pak",
+      "size": 80448
+    },
+    {
+      "name": "Autoload/Res.pak",
+      "size": 39663547
+    },
+    {
+      "name": "Res/shadercache_runtime/shadercache_dx11.pak",
+      "size": 30814264
+    }
+  ],
+  "engine_res_tag": "maker_validate_window.1016"
+}

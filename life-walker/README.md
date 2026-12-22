@@ -629,16 +629,27 @@ assets/           美术、字体、音频、地图等资源（含 art/pets、ar
 
 ## 如何启动（推荐）
 
-双击项目根目录的 **`Play.bat`** 即可，始终运行 `scripts/` 里的最新代码，不需要构建。
+**Windows 本地离线运行（无需 TapTap / 联网 / 构建）**：
 
-- 游戏存档：`.cli/save.json`，删掉即重置进度
-- 运行时：`.cli/UrhoXRuntime.exe`（不要直接双击，需要 cwd 和参数，`Play.bat` 已处理好）
+1. 克隆或下载本仓库（或直接下载 `life-walker/` 文件夹）
+2. 双击 `life-walker/Play.bat` 即可启动，运行的是 `scripts/` 里的最新代码
+
+仓库已内置 Windows 版 UrhoXRuntime（`life-walker/runtime/`，版本 20261016 `f1b5fc6`）：
+- `UrhoXRuntime.exe` + `shaderc.dll` + `d3dcompiler_47.dll`
+- `Autoload/{Data,CoreData,Res}.pak` 与 `Res/shadercache_runtime/shadercache_dx11.pak`
+- 仅支持 Windows 64 位；macOS / Linux 需使用官方安装脚本安装对应平台运行时
+
+`Play.bat` 会优先使用本地 `.cli/`（开发机），没有时自动改用 `runtime/`：
+
+- 游戏存档：运行时目录下的 `save.json`（`.cli/save.json` 或 `runtime/save.json`），删掉即重置进度
+- 运行时：`runtime/UrhoXRuntime.exe`（不要直接双击，需要 cwd 和参数，`Play.bat` 已处理好）
 - 想放桌面：右键 `Play.bat` → 发送到 → 桌面快捷方式
+- 缺少运行时时的官方下载地址：https://urhox-demo-platform.spark.xd.com/runtime/windows/latest/UrhoXRuntime.zip
 
 手动命令行等价于：
 
 ```bat
-cd /d "<项目根>.cli"
+cd /d "<项目根>\runtime"
 UrhoXRuntime.exe main.lua "-tapcode_dir=<项目根>" -tool_mode -x 1280 -y 720
 ```
 
