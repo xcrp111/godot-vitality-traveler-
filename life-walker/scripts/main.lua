@@ -137,7 +137,12 @@ local function Boot()
     if os and os.getenv and os.getenv("MAP_PREVIEW") == "1" then
         local ActMap = require "ActMap"
         S.pendingCardNext = ActMap.NextEffectOf({ risk = (os.getenv("MAP_INHERIT") == "rested") and -0.30 or 0.40 })
-        Run.Start(tonumber(os.getenv("EVENT_LEVEL") or "") or 5, true)
+        -- MAP_CARD=1 时传一张占位卡进去，用来看地图上「本关卡牌」那一行（截图用）
+        local stub = nil
+        if os.getenv("MAP_CARD") == "1" then
+            stub = { templateName = "商店绕行", modName = "荒径", risk = 0.40, next = S.pendingCardNext }
+        end
+        Run.Start(tonumber(os.getenv("EVENT_LEVEL") or "") or 5, true, stub)
     end
 
     -- 画面设置：帧率上限（超低端机可以靠它省电/稳帧）

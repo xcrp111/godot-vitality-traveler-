@@ -38,6 +38,11 @@ function Screens.DrawMap()
     else
         UI.Text(64, 36, 38, "第 " .. run.level .. " 关", S.col.text)
         UI.Text(64, 88, 16, "选择一个相邻房间前进", S.col.dim)
+        -- 试玩 2026-12-22：进了地图就忘了刚才选的是哪张牌——把它写在这里
+        if run.card then
+            UI.Text(280, 90, 15, string.format("本关卡牌：%s × %s",
+                run.card.templateName or "", run.card.modName or ""), { 186, 180, 204, 255 })
+        end
     end
 
     UI.Panel(980, 34, 236, 72, 12, S.col.panel, S.col.line, 1)
@@ -147,7 +152,7 @@ function Screens.DrawMap()
         end
     end
 
-    UI.Text(64, 126, 15, "白框 = 新房间（向右 / 上 / 下）；绿色 = 已清空，可以回头穿行。", S.col.dim)
+    UI.Text(64, 142, 15, "白框 = 新房间（向右 / 上 / 下）；绿色 = 已清空，可以回头穿行。", S.col.dim)
 
     UI.Button("retreat", 1100, 640, 120, 44, "撤退", function()
         Run.Abort()
@@ -462,8 +467,7 @@ function Screens.DrawPickCard()
     UI.Text(64, 36, 34, "第 " .. level .. " 关", S.col.text)
     UI.Text(64, 82, 16, "选一张牌开始这一层 · 每张牌还会给下一层留一条后果", S.col.dim)
     UI.Button("pick_back", 64, 112, 120, 32, "返回", function()
-        S.pickCards = nil
-        S.pickLevel = nil
+        -- 不清掉 S.pickCards / S.pickLevel：同一关回来看到的就是同一批牌（否则返回再进去就是免费重摇）
         S.screen = "menu"
     end, { fontSize = 14 })
 

@@ -55,8 +55,9 @@ Menu.FixLoadout = FixLoadout
 
 local function StartLevel()
     -- 层卡三选一（方案 A）：先选卡，选完再 Run.Start(level, _, card)
+    -- 2026-12-22：同关重进不重新抽卡（之前返回再开始就是免费重摇）
+    if S.pickLevel ~= S.selectedLevel then S.pickCards = nil end
     S.pickLevel = S.selectedLevel
-    S.pickCards = nil
     S.screen = "pickCard"
 end
 
