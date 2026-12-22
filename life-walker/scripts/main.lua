@@ -204,6 +204,26 @@ local function IsServerProcess()
     return false
 end
 
+-- 全局文本输入回调：优先给昵称登记，其次给公会 ID 输入框（手机系统键盘输入法）
+function GameTextInput(eventType, eventData)
+    local okNE, NameEntry = pcall(require, "NameEntry")
+    if okNE and NameEntry and NameEntry.IsOpen() then
+        if NameEntryOnText then NameEntryOnText(eventType, eventData) end
+        return
+    end
+    local gi = S.guildInput
+    if gi and gi.active then
+        local ok, text = pcall(function() return eventData["Text"]:GetString() end)
+        if not ok or type(text) ~= "string" then return end
+        for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+            if #ch == 1 and ch:match("[%w%-_]") then
+                local v = gi.value or ""
+                if (utf8.len(v) or 0) < (gi.maxLen or 40) then gi.value = v .. ch end
+            end
+        end
+    end
+end
+
 function Start()
     -- 服务端模式：只跑农场数据服务，不需要渲染
     if IsServerProcess() then
@@ -240,7 +260,7 @@ function Start()
 
     -- 昵称登记：接系统文本输入（手机端走软键盘输入法）
     pcall(function() require("NameEntry") end)
-    pcall(function() SubscribeToEvent("TextInput", "NameEntryOnText") end)
+    pcall(function() SubscribeToEvent("TextInput", "GameTextInput") end)
 
     -- 农场联机：只有在真连上服务器时才初始化（单机模式下完全不碰云变量，避免影响排行榜）
     S.farmNetEnabled = false
@@ -704,6 +724,10 @@ function HandleMouseDown(eventType, eventData)
         CollEditor.Pointer("down", dx, dy, eventData["Button"]:GetInt())
         return
     end
+    if S.guildInput and S.guildInput.active then
+        UI.PointerDown(dx, dy, 0)
+        return
+    end
     if Menu.OverlayPointer("down", dx, dy) then UI.PointerCancel() return end
     if KbLayout.IsOpen() then
         KbLayout.Pointer("down", dx, dy)
@@ -752,6 +776,10 @@ function HandleMouseUp(eventType, eventData)
         return
     end
     if eventData["Button"]:GetInt() ~= MOUSEB_LEFT then return end
+    if S.guildInput and S.guildInput.active then
+        UI.PointerUp(dx, dy)
+        return
+    end
     if Menu.OverlayPointer("up", dx, dy) then return end
     if KbLayout.IsOpen() then
         KbLayout.Pointer("up", dx, dy)
@@ -774,6 +802,10 @@ function HandleTouchBegin(eventType, eventData)
     local dx, dy = UI.ToDesign(px, py)
     S.touchMode = true                 -- 见过触屏：主场景显示左下方向摇杆
     S.clickDX, S.clickDY = dx, dy
+    if S.guildInput and S.guildInput.active then
+        UI.PointerDown(dx, dy, tid or 0)
+        return
+    end
     if Menu.OverlayPointer("down", dx, dy) then UI.PointerCancel() return end
     if KbLayout.IsOpen() then
         KbLayout.Pointer("down", dx, dy)
@@ -813,6 +845,10 @@ end
 function HandleTouchEnd(eventType, eventData)
     local tid = nil
     pcall(function() tid = eventData["TouchID"]:GetInt() end)
+    if S.guildInput and S.guildInput.active then
+        UI.PointerUp(nil, nil)
+        return
+    end
     if Menu.OverlayPointer("up", 0, 0) then return end
     if KbLayout.IsOpen() then
         KbLayout.Pointer("up", 0, 0)
@@ -829,6 +865,41 @@ end
 ---@param eventData KeyDownEventData
 function HandleKeyDown(eventType, eventData)
     local key = eventData["Key"]:GetInt()
+    -- 公会 ID 输入框（内置键盘 / 系统键盘输入）
+    do
+        local gi = S.guildInput
+        if gi and gi.active then
+            if key == KEY_BACKSPACE then
+                local v = gi.value or ""
+                if v ~= "" then
+                    local n = utf8.len(v) or 0
+                    if n <= 1 then gi.value = ""
+                    else
+                        local cut = utf8.offset(v, n)
+                        gi.value = cut and v:sub(1, cut - 1) or ""
+                    end
+                end
+            elseif key == KEY_RETURN or key == KEY_ENTER then
+                gi.active = false
+                pcall(function()
+                    if input and input.SetScreenKeyboardVisible then
+                        input:SetScreenKeyboardVisible(false)
+                    end
+                end)
+                local cb = gi.onDone
+                gi.onDone = nil
+                if cb then cb(gi.value) end
+            elseif key == KEY_ESCAPE then
+                gi.active = false
+                pcall(function()
+                    if input and input.SetScreenKeyboardVisible then
+                        input:SetScreenKeyboardVisible(false)
+                    end
+                end)
+            end
+            return
+        end
+    end
     -- 昵称登记：退格删除 / 回车确认
     local okNE, NameEntry = pcall(require, "NameEntry")
     if okNE and NameEntry and NameEntry.IsOpen() then

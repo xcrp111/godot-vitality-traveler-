@@ -274,6 +274,30 @@ function UI.Click(dx, dy)
     return false
 end
 
+--- 一键复制文本到系统剪贴板（手机上看不见键盘时，把 ID 复制出来发给队友）
+function UI.CopyText(text)
+    text = tostring(text or "")
+    if text == "" then return false end
+    local ok = pcall(function()
+        local u = nil
+        if GetUI then
+            local okU, v = pcall(GetUI)
+            if okU then u = v end
+        end
+        if not u then
+            local okG, g = pcall(function() return rawget(_G, "ui") end)
+            if okG then u = g end
+        end
+        if u and u.SetClipboardText then
+            u:SetClipboardText(text)
+        else
+            error("no clipboard api")
+        end
+    end)
+    UI.SetToast(ok and ("已复制：" .. text) or "复制失败，请手动记下", 2.2)
+    return ok
+end
+
 function UI.SetToast(text, seconds)
     S.toast.text = text or ""
     S.toast.t = seconds or 2.0

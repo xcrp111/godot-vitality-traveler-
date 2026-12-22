@@ -107,9 +107,26 @@ DrawCharacter = function()
         if uid ~= nil then
             uidText = (type(uid) == "number") and string.format("%.0f", uid) or tostring(uid)
         end
-        UI.Panel(x + 352, y + 14, 296, 44, 8, { 22, 26, 30, 220 }, S.col.line, 1)
-        UI.Text(x + 364, y + 20, 11, "我的 ID（加好友用）", S.col.dim)
-        UI.Text(x + 364, y + 36, 13, uidText or "未获取到", { 150, 240, 180 })
+        UI.Panel(x + 336, y + 14, 212, 44, 8, { 22, 26, 30, 220 }, S.col.line, 1)
+        UI.Text(x + 346, y + 20, 11, "我的 ID（加好友用）", S.col.dim)
+        UI.Text(x + 346, y + 36, 13, uidText or "未获取到", { 150, 240, 180 })
+        UI.Button("panel_copy_uid", x + 484, y + 21, 56, 30, "复制", function()
+            if uidText then
+                UI.CopyText(uidText)
+            else
+                UI.SetToast("还没拿到玩家 ID（需要登录 TapTap）", 2.0)
+            end
+        end, { fontSize = 11, enabled = uidText ~= nil,
+            fill = { 34, 48, 42, 255 }, stroke = { 90, 150, 110, 255 } })
+        UI.Button("panel_rename", x + 556, y + 14, 92, 44, "改昵称", function()
+            local okN, NameEntry = pcall(require, "NameEntry")
+            if not okN or not NameEntry then return end
+            NameEntry.Open(function(name)
+                data.playerName = name
+                Save.Write(data)
+                UI.SetToast("昵称已改为「" .. name .. "」", 2.4)
+            end)
+        end, { fontSize = 13, fill = { 42, 40, 58, 255 }, stroke = S.col.line })
     end
 
     -- 职业

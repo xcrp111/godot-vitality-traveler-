@@ -137,7 +137,7 @@ local function drawHome()
     local online = GuildClient.Available()
     local inGuild = GuildClient.guild ~= nil
 
-    UI.Button("guild_net_sync", 698, 568, 112, 30, "同步", function()
+    UI.Button("guild_net_sync", 698, 568, 86, 30, "同步", function()
         if not online then
             toast("云变量未就绪：请登录 TapTap 并联网后重试")
             return
@@ -145,9 +145,9 @@ local function drawHome()
         GuildClient.Sync(function(resp)
             toast(resp.ok and "公会数据已同步" or (resp.msg or "同步失败"))
         end)
-    end, { fontSize = 12, enabled = online })
+    end, { fontSize = 11, enabled = online })
 
-    UI.Button("guild_net_create", 816, 568, 112, 30, "创建公会", function()
+    UI.Button("guild_net_create", 790, 568, 86, 30, "创建公会", function()
         if not online then
             toast("云变量未就绪：请登录 TapTap 并联网后再创建")
             return
@@ -164,9 +164,9 @@ local function drawHome()
         GuildClient.Create(name, nick, function(resp)
             toast(resp.ok and ("已创建「" .. name .. "」") or (resp.msg or "创建失败"))
         end)
-    end, { fontSize = 12, enabled = online and not inGuild })
+    end, { fontSize = 11, enabled = online and not inGuild })
 
-    UI.Button("guild_net_join", 934, 568, 112, 30, "申请加入", function()
+    UI.Button("guild_net_join", 882, 568, 86, 30, "申请加入", function()
         if not online then
             toast("云变量未就绪：请登录 TapTap 并联网后再申请")
             return
@@ -186,9 +186,18 @@ local function drawHome()
                 end)
             end,
         }
-    end, { fontSize = 12, enabled = online and not inGuild })
+    end, { fontSize = 11, enabled = online and not inGuild })
 
-    UI.Button("guild_net_leave", 1052, 568, 92, 30,
+    UI.Button("guild_net_copy", 974, 568, 86, 30, "复制 ID", function()
+        if GuildClient.guild and GuildClient.guild.id then
+            UI.CopyText(GuildClient.guild.id)
+        else
+            toast("还没有公会 ID 可复制")
+        end
+    end, { fontSize = 11, enabled = inGuild,
+        fill = { 34, 48, 42, 255 }, stroke = { 90, 150, 110, 255 } })
+
+    UI.Button("guild_net_leave", 1066, 568, 86, 30,
         (online and inGuild) and "退出公会" or "重置本地公会", function()
         if online and inGuild then
             GuildClient.Leave(GuildClient.NickName(), function(resp)
@@ -548,19 +557,97 @@ function GuildUI.Draw()
         nvgRect(S.ctx, 0, 0, Config.DESIGN_W, Config.DESIGN_H)
         nvgFillColor(S.ctx, nvgRGBA(0, 0, 0, 210))
         nvgFill(S.ctx)
-        UI.Panel(340, 276, 600, 168, 14, { 30, 34, 30, 252 }, S.col.line, 1)
-        UI.Text(364, 296, 18, gi.title or "输入", S.col.text)
-        UI.Text(364, 324, 12, gi.hint or "", S.col.dim)
-        UI.Panel(364, 348, 552, 40, 8, { 22, 24, 22, 255 }, S.col.cyan, 1)
-        local shown = (gi.value ~= "" and gi.value) or "（在这里输入）"
-        UI.Text(378, 358, 16, shown, gi.value ~= "" and S.col.text or S.col.dim)
-        UI.Text(364, 398, 11, "Enter 提交 · Esc 取消 · 只接受字母 / 数字 / - / _", S.col.dim)
-        UI.Button("guild_input_ok", 920, 396, 96, 28, "提交", function()
+
+        local px, py, pw, ph = 290, 150, 700, 410
+        UI.Panel(px, py, pw, ph, 14, { 30, 34, 30, 252 }, S.col.line, 1)
+        UI.Text(px + 24, py + 16, 18, gi.title or "输入", S.col.text)
+        UI.Text(px + 24, py + 44, 12, gi.hint or "", S.col.dim)
+
+        local bx, by, bw, bh = px + 24, py + 64, pw - 48, 44
+        UI.Panel(bx, by, bw, bh, 8, { 22, 24, 22, 255 }, S.col.cyan, 1)
+        local shown = (gi.value and gi.value ~= "") and gi.value or "点这里输入 / 点下方键盘"
+        UI.Text(bx + 14, by + bh / 2, 16, shown,
+            (gi.value and gi.value ~= "") and S.col.text or S.col.dim,
+            NVG_ALIGN_LEFT + NVG_ALIGN_MIDDLE)
+
+        -- 输入辅助：只接受字母 / 数字 / - / _
+        local function giAppend(ch)
+            if not ch:match("^[%w%-_]$") then return end
+            local v = gi.value or ""
+            if utf8.len(v) >= (gi.maxLen or 40) then return end
+            gi.value = v .. ch
+        end
+        local function giBack()
+            local v = gi.value or ""
+            if v == "" then return end
+            local n = utf8.len(v) or 0
+            if n <= 1 then gi.value = ""; return end
+            local cut = utf8.offset(v, n)
+            gi.value = cut and v:sub(1, cut - 1) or ""
+        end
+        local function ShowKb()
+            pcall(function()
+                if input and input.SetScreenKeyboardVisible then
+                    input:SetScreenKeyboardVisible(true)
+                end
+            end)
+        end
+
+        -- 点输入框：尝试唤起系统软键盘（可粘贴 / 输入法）；内置键盘始终可用
+        UI.Region("guild_input_box", bx, by, bw, bh, function() ShowKb() end)
+
+        -- 内置键盘（公会用字母数字 ID，不依赖系统输入法）
+        local KB_ROWS = { "1234567890-", "QWERTYUIOP_", "ASDFGHJKL", "ZXCVBNM" }
+        local kw, kh, gap = 54, 38, 5
+        local x0 = px + (pw - (11 * kw + 10 * gap)) / 2
+        local y0 = py + 122
+        for r, row in ipairs(KB_ROWS) do
+            local y = y0 + (r - 1) * (kh + gap)
+            local cx = x0
+            for i = 1, #row do
+                local ch = row:sub(i, i)
+                UI.Button("gk_" .. ch, cx, y, kw, kh, ch, function() giAppend(ch) end,
+                    { fontSize = 16, fill = { 40, 44, 42, 255 }, stroke = S.col.line,
+                      press = true })
+                cx = cx + kw + gap
+            end
+            if r == 3 then
+                UI.Button("gk_del", cx, y, kw * 2 + gap, kh, "退格", function() giBack() end,
+                    { fontSize = 13, fill = { 52, 42, 42, 255 }, stroke = S.col.line,
+                      press = true })
+            elseif r == 4 then
+                UI.Button("gk_clear", cx, y, kw * 2 + gap, kh, "清空", function()
+                    gi.value = ""
+                end, { fontSize = 13, fill = { 52, 42, 42, 255 }, stroke = S.col.line,
+                      press = true })
+            end
+        end
+
+        local byBot = py + 314
+        UI.Button("guild_input_cancel", px + 24, byBot, 96, 40, "取消", function()
             gi.active = false
+            pcall(function()
+                if input and input.SetScreenKeyboardVisible then
+                    input:SetScreenKeyboardVisible(false)
+                end
+            end)
+        end, { fontSize = 13 })
+        UI.Button("guild_input_ok", px + pw - 120, byBot, 96, 40, "提交", function()
+            gi.active = false
+            pcall(function()
+                if input and input.SetScreenKeyboardVisible then
+                    input:SetScreenKeyboardVisible(false)
+                end
+            end)
             local cb = gi.onDone
             gi.onDone = nil
             if cb then cb(gi.value) end
-        end, { fontSize = 12 })
+        end, { fontSize = 14, accent = S.col.green, fill = { 40, 74, 52, 255 },
+          stroke = { 90, 150, 105, 255 } })
+
+        UI.Text(px + 136, byBot + 12, 11,
+            "只接受字母 / 数字 / - / _　·　Enter 提交 · Esc 取消　·　也可以直接点输入框用系统键盘",
+            S.col.dim)
     end
 end
 

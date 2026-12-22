@@ -346,7 +346,10 @@ local function DrawAddFriend(data)
     UI.Panel(PANEL.x + 24, PANEL.y + 92, 420, 62, 10, { 24, 32, 26, 240 }, S.col.cyan, 1)
     UI.Text(PANEL.x + 40, PANEL.y + 102, 12, "我的 ID", S.col.dim)
     UI.Text(PANEL.x + 40, PANEL.y + 120, 24, myUid or "未获取到", { 150, 240, 180 })
-    UI.Text(PANEL.x + 300, PANEL.y + 120, 11, myUid and "把这个数字发给好友" or "", S.col.dim)
+    UI.Button("copy_my_uid", PANEL.x + 300, PANEL.y + 105, 128, 36, "复制我的 ID", function()
+        if myUid then UI.CopyText(myUid) end
+    end, { fontSize = 12, enabled = myUid ~= nil,
+        fill = { 36, 92, 60, 255 }, stroke = { 120, 200, 140 } })
 
     -- 输入对方 ID
     local q = S.friendUid or ""
