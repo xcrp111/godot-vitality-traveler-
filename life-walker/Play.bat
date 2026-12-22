@@ -11,7 +11,7 @@ if not exist "%RT%\UrhoXRuntime.exe" (
     echo.
     echo [ERROR] Missing UrhoXRuntime.
     echo Put the UrhoXRuntime package into "%ROOT%\runtime\" or "%ROOT%\.cli\" first, then run this file again.
-    echo Download (Windows): https://urhox-demo-platform.spark.xd.com/runtime/windows/latest/UrhoXRuntime.zip
+    echo Download for Windows: https://urhox-demo-platform.spark.xd.com/runtime/windows/latest/UrhoXRuntime.zip
     pause
     exit /b 1
 )
