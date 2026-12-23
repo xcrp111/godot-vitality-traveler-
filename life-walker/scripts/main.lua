@@ -115,6 +115,11 @@ local function Boot()
     -- dev 预览：直接进层卡三选一（截图用）。PICK_PREVIEW=1 PICK_LEVEL=5
     if os and os.getenv and os.getenv("PICK_PREVIEW") == "1" then
         S.pickLevel = tonumber(os.getenv("PICK_LEVEL") or "") or S.selectedLevel
+        -- PICK_INHERIT=1：带一个上一层回响进选卡页（截图/回归用）
+        if os.getenv("PICK_INHERIT") == "1" then
+            local ActMap = require "ActMap"
+            S.pendingCardNext = ActMap.NextEffectOf({ risk = 0.40 })
+        end
         S.screen = "pickCard"
     end
 

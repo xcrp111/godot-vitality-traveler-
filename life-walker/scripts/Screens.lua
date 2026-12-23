@@ -471,6 +471,17 @@ function Screens.DrawPickCard()
         S.screen = "menu"
     end, { fontSize = 14 })
 
+    -- ①（12-23）：上一层留下的后果——在做决定的地方就能看到因果，而不是进了地图才补一句
+    local inh = S.pendingCardNext
+    if inh and inh.id ~= "steady" then
+        local txt = string.format("上一层：%s → %s", inh.name or "", inh.desc or inh.short or "")
+        local chars = select(2, txt:gsub("[^\128-\191]", ""))
+        local pw = 30 + chars * 15
+        if pw > 960 then pw = 960 end
+        UI.Panel(200, 112, pw, 30, 15, { 44, 38, 60, 255 }, S.col.line, 1)
+        UI.Text(216, 119, 15, txt, { 214, 207, 232, 255 })
+    end
+
     local cardW, gap = 300, 28
     local totalW = cardW * 3 + gap * 2
     local x0 = (Config.DESIGN_W - totalW) / 2
