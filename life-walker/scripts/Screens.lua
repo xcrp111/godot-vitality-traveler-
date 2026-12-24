@@ -45,12 +45,25 @@ function Screens.DrawMap()
         end
     end
 
-    UI.Panel(980, 34, 236, 72, 12, S.col.panel, S.col.line, 1)
+    -- ②（12-24）：状态栏多一行「精英 N」——回响改了地图要看得见（否则玩家只觉“这关好难”）
+    local eliteCount = 0
+    for _, row in ipairs(run.map or {}) do
+        for _, cell in ipairs(row) do
+            if cell == "elite" then eliteCount = eliteCount + 1 end
+        end
+    end
+
+    UI.Panel(980, 34, 236, 100, 12, S.col.panel, S.col.line, 1)
     UI.Text(998, 48, 15, "银币", S.col.dim)
     UI.Text(1056, 44, 22, tostring(run.silver), S.col.gold)
     UI.Text(998, 76, 15, "生命", S.col.dim)
     UI.Text(1056, 72, 18, math.floor(p.hp) .. " / " .. p.maxHp, S.col.text)
-    UI.Button("map_status", 980, 114, 236, 34, "状态面板", function()
+    UI.Text(998, 104, 15, "精英", S.col.dim)
+    UI.Text(1056, 100, 18, tostring(eliteCount), S.col.text)
+    if run.inherit and (run.inherit.eliteBonus or 0) > 0 then
+        UI.Text(1090, 104, 12, "含上一层 +" .. run.inherit.eliteBonus, { 150, 144, 170, 255 })
+    end
+    UI.Button("map_status", 980, 142, 236, 34, "状态面板", function()
         S.showStatus = true
         S.statusPanel = S.statusPanel or { page = 1, detail = nil }
     end, { fontSize = 14 })
