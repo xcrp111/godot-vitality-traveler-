@@ -145,7 +145,8 @@ local function Boot()
         -- MAP_CARD=1 时传一张占位卡进去，用来看地图上「本关卡牌」那一行（截图用）
         local stub = nil
         if os.getenv("MAP_CARD") == "1" then
-            stub = { templateName = "商店绕行", modName = "荒径", risk = 0.40, next = S.pendingCardNext }
+            stub = { templateName = "商店绕行", modName = "荒径", risk = 0.40, next = S.pendingCardNext,
+                preview = { silver = 304 } }
         end
         Run.Start(tonumber(os.getenv("EVENT_LEVEL") or "") or 5, true, stub)
     end

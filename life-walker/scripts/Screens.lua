@@ -53,7 +53,7 @@ function Screens.DrawMap()
         end
     end
 
-    UI.Panel(980, 34, 236, 100, 12, S.col.panel, S.col.line, 1)
+    UI.Panel(980, 34, 236, 128, 12, S.col.panel, S.col.line, 1)
     UI.Text(998, 48, 15, "银币", S.col.dim)
     UI.Text(1056, 44, 22, tostring(run.silver), S.col.gold)
     UI.Text(998, 76, 15, "生命", S.col.dim)
@@ -63,7 +63,12 @@ function Screens.DrawMap()
     if run.inherit and (run.inherit.eliteBonus or 0) > 0 then
         UI.Text(1090, 104, 12, "含上一层 +" .. run.inherit.eliteBonus, { 150, 144, 170, 255 })
     end
-    UI.Button("map_status", 980, 142, 236, 34, "状态面板", function()
+    -- ③（12-25）：本关银币——卡面上写的那个数，让玩家一关下来能对账
+    if run.card and run.card.preview then
+        UI.Text(998, 132, 15, "本关银币", S.col.dim)
+        UI.Text(1096, 128, 20, tostring(run.card.preview.silver or 0), S.col.gold)
+    end
+    UI.Button("map_status", 980, 170, 236, 34, "状态面板", function()
         S.showStatus = true
         S.statusPanel = S.statusPanel or { page = 1, detail = nil }
     end, { fontSize = 14 })
