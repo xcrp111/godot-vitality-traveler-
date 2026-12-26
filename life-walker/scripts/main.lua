@@ -112,6 +112,11 @@ local function Boot()
     S.selectedLevel = Save.MaxPlayable(S.data)
     S.screen = "menu"
 
+    -- dev 预览：直接弹「今日一卦」面板（截图用）。FORTUNE_PREVIEW=1
+    if os and os.getenv and os.getenv("FORTUNE_PREVIEW") == "1" then
+        S.fortuneOpen = true
+    end
+
     -- dev 预览：直接进层卡三选一（截图用）。PICK_PREVIEW=1 PICK_LEVEL=5
     if os and os.getenv and os.getenv("PICK_PREVIEW") == "1" then
         S.pickLevel = tonumber(os.getenv("PICK_LEVEL") or "") or S.selectedLevel

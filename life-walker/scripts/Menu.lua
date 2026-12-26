@@ -10,6 +10,7 @@ local Audio = require "Audio"
 local KbLayout = require "KbLayout"
 local Guild = require "Guild"
 local GuildUI = require "GuildUI"
+local Fortune = require "Fortune"
 
 local Menu = {}
 
@@ -1108,9 +1109,52 @@ function Menu.DrawSettings()
     end, { fontSize = 15, fill = { 44, 92, 62, 255 } })
 end
 
+-- ---------------------------------------------------------------- 今日一卦（12-26 ④ 上首页）
+-- 只展示，不改任何数值：卦面 / 宜忌 / 动爻变卦 / 微 buff 的文字说明。
+local function TodayFortune()
+    local t = os.date("*t")
+    local key = string.format("%04d-%02d-%02d", t.year, t.month, t.day)
+    if S.fortuneCache and S.fortuneCache.key == key then return S.fortuneCache end
+    local draw = Fortune.DailyText(t.year, t.month, t.day)
+    S.fortuneCache = { key = key, draw = draw, buff = Fortune.BuffOf(draw) }
+    return S.fortuneCache
+end
+Menu.TodayFortune = TodayFortune
+
+function Menu.DrawFortune()
+    local tf = TodayFortune()
+    local d, buff = tf.draw, tf.buff
+    nvgBeginPath(S.ctx)
+    nvgRect(S.ctx, 0, 0, Config.DESIGN_W, Config.DESIGN_H)
+    nvgFillColor(S.ctx, nvgRGBA(0, 0, 0, 210))
+    nvgFill(S.ctx)
+
+    UI.Panel(320, 140, 640, 420, 18, { 28, 24, 38, 252 }, S.col.line, 1)
+    UI.Text(352, 162, 14, "今日一卦 · " .. tostring(tf.key), S.col.dim)
+    UI.Text(352, 190, 34, d.name or "", S.col.gold)
+    UI.Text(352, 244, 20, d.state or "", S.col.text)
+    UI.Text(352, 288, 16, "宜：" .. (d.good or ""), { 150, 220, 170, 255 })
+    UI.Text(352, 316, 16, "忌：" .. (d.bad or ""), { 230, 150, 150, 255 })
+    local mv = d.movingCount or 0
+    if mv > 0 and d.changedName then
+        UI.Text(352, 350, 16, string.format("动爻 %d 爻 → 变卦：%s", mv, d.changedName), S.col.cyan)
+    else
+        UI.Text(352, 350, 16, "六爻全静（今天只有话，没有加成）", S.col.dim)
+    end
+    UI.Text(352, 386, 16, buff and buff.text or "", { 176, 170, 198, 255 })
+    UI.Text(352, 418, 12, "卦由日期推得，同一天结果一样。", S.col.dim)
+    UI.Button("fortune_close", 760, 486, 168, 44, "收起", function()
+        S.fortuneOpen = false
+    end, { fontSize = 16, fill = { 44, 92, 62, 255 } })
+end
+
 function Menu.Draw()
     local data = S.data
     FixLoadout()
+    if S.fortuneOpen then
+        Menu.DrawFortune()
+        return
+    end
     if S.compendium then
         Menu.DrawCompendium()
         return
@@ -1322,6 +1366,14 @@ function Menu.Draw()
     if endlessOpen then
         UI.Text(1100, 648, 13, "最高 第 " .. erec.best .. " 层 · 勋章 Lv." .. erec.medal,
             S.col.dim, NVG_ALIGN_CENTER + NVG_ALIGN_TOP)
+    end
+
+    -- ④（12-26）今日一卦：只展示，点了看卦面
+    do
+        local tf = TodayFortune()
+        UI.Button("fortune", 984, 540, 232, 30, "今日一卦 · " .. (tf.draw.name or ""), function()
+            S.fortuneOpen = true
+        end, { fontSize = 13 })
     end
 
     -- 开发模式（正式发布时把 State.lua 里的 S.dev 改成 false 即可整块隐藏）
