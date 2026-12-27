@@ -483,7 +483,14 @@ function Screens.DrawPickCard()
     local cards = S.pickCards or {}
 
     UI.Text(64, 36, 34, "第 " .. level .. " 关", S.col.text)
-    UI.Text(64, 82, 16, "选一张牌开始这一层 · 每张牌还会给下一层留一条后果", S.col.dim)
+    -- ⑤（12-27）：副标题提亮 + 重点句用金色。原来 16px 灰色，玩家基本看不到「留一条后果」这句
+    do
+        local part1 = "选一张牌开始这一层"
+        local part2 = " · 每张牌还会给下一层留一条后果"
+        UI.Text(64, 80, 17, part1, { 208, 202, 226, 255 })
+        local c1 = select(2, part1:gsub("[^\128-\191]", ""))
+        UI.Text(64 + c1 * 17, 80, 17, part2, { 255, 209, 102, 255 })
+    end
     UI.Button("pick_back", 64, 112, 120, 32, "返回", function()
         -- 不清掉 S.pickCards / S.pickLevel：同一关回来看到的就是同一批牌（否则返回再进去就是免费重摇）
         S.screen = "menu"
