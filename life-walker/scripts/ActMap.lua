@@ -1060,4 +1060,27 @@ function ActMap.ActEndReward(level)
     }
 end
 
+-- 随机挑 n 个 kind 格（排除 exclude），返回坐标数组；不改网格。
+-- 2026-12-28：层卡回响的 eliteBonus 落在哪里要随机（以前扫第一间，常挨着起点）
+function ActMap.PickRandomCells(grid, kind, n, exclude, rand)
+    rand = rand or math.random
+    local cand = {}
+    for r = 1, #grid do
+        for c = 1, #(grid[r] or {}) do
+            if grid[r][c] == kind and not (exclude and exclude[r] and exclude[r][c]) then
+                cand[#cand + 1] = { r = r, c = c }
+            end
+        end
+    end
+    for i = #cand, 2, -1 do
+        local j = math.floor(rand() * i) + 1
+        if j > i then j = i end
+        if j < 1 then j = 1 end
+        cand[i], cand[j] = cand[j], cand[i]
+    end
+    local out = {}
+    for i = 1, math.min(n, #cand) do out[i] = cand[i] end
+    return out
+end
+
 return ActMap

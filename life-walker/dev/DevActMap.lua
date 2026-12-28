@@ -1150,6 +1150,39 @@ local function TestTwoWayLink()
     check("双向：20 关扫描无冲突（同档两边同向）", clash == nil, clash)
 end
 
+-- ---------------------------------------------------------------- 精英落点（2026-12-28）
+-- 层卡回响把 standard 换成 elite 时现在随机挑格；以前从右下往左上扫描，常挨着起点。
+local function TestEliteDrop()
+    local grid = {}
+    for r = 1, 4 do
+        grid[r] = {}
+        for c = 1, 4 do grid[r][c] = "standard" end
+    end
+    grid[4][1] = "start"
+    local exclude = { [4] = { [1] = true } }
+
+    local p1 = ActMap.PickRandomCells(grid, "standard", 1, exclude)
+    check("落点：取 1 格", #p1 == 1)
+    check("落点：不选起点", not (p1[1] and p1[1].r == 4 and p1[1].c == 1))
+
+    local p2 = ActMap.PickRandomCells(grid, "standard", 2, exclude)
+    check("落点：取 2 格且不重复", #p2 == 2 and not (p2[1].r == p2[2].r and p2[1].c == p2[2].c))
+
+    local pBig = ActMap.PickRandomCells(grid, "standard", 99, exclude)
+    check("落点：要得比候选多就全拿（16 格去起点 = 15）", #pBig == 15, tostring(#pBig))
+
+    -- 真的随机：不同种子应该落在不同格（不是永远同一格）
+    local seen, kinds = {}, 0
+    for i = 1, 40 do
+        local s = i * 7919
+        local rnd = function() s = (s * 16807) % 2147483647; return s / 2147483647 end
+        local p = ActMap.PickRandomCells(grid, "standard", 1, exclude, rnd)
+        local k = p[1].r * 10 + p[1].c
+        if not seen[k] then seen[k] = true; kinds = kinds + 1 end
+    end
+    check("落点：不同种子会落在不同格（40 次至少 5 个不同格）", kinds >= 5, tostring(kinds))
+end
+
 local GROUPS = {
     { "幕结构", TestActs },
     { "层卡", TestCards },
@@ -1166,6 +1199,7 @@ local GROUPS = {
     { "抽取体检", TestDrawHealth },
     { "机遇偏向", TestBias },
     { "双向链路", TestTwoWayLink },
+    { "精英落点", TestEliteDrop },
 }
 
 function Start()

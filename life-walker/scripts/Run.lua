@@ -309,14 +309,12 @@ function Run.Start(level, bypassGate, card)
     S.pendingExtraElite = nil
     local eliteBonus = ((inherit and inherit.eliteBonus) or 0) + extraElite
     if eliteBonus > 0 then
-        local need = eliteBonus
-        for r = run.rows, 1, -1 do
-            for c = run.cols, 1, -1 do
-                if need > 0 and run.map[r][c] == "standard" then
-                    run.map[r][c] = "elite"
-                    need = need - 1
-                end
-            end
+        -- 2026-12-28：改成随机挑格（旧的是从右下往左上扫，常落在起点旁）
+        local ActMap = require "ActMap"
+        local exclude = { [run.posR] = { [run.posC] = true } }
+        local picks = ActMap.PickRandomCells(run.map, "standard", eliteBonus, exclude)
+        for _, p in ipairs(picks) do
+            run.map[p.r][p.c] = "elite"
         end
     end
     -- 本层选的卡，留到下一层开局时用（不分叉、不换地图来源）
