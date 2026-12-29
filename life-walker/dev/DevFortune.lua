@@ -215,4 +215,19 @@ else
     print("[Ftn] 跳过源码扫描（io 不可用）")
 end
 
+-- ---------------------------------------------------------------- ⑧ 属性加成表（2026-12-29）
+do
+    local seen, kinds = {}, 0
+    for _, spec in pairs(Fortune.BUFFS) do
+        local d = Fortune.ModDeltaOf({ kind = spec.kind, pct = spec.small, label = spec.label })
+        check("ModDeltaOf: " .. spec.kind .. " 有加成", d ~= nil and (d.mods ~= nil or d.flags ~= nil))
+        if not seen[spec.kind] then seen[spec.kind] = true; kinds = kinds + 1 end
+    end
+    check("ModDeltaOf: 八种 buff 全部有对应字段", kinds == 8, tostring(kinds))
+    check("ModDeltaOf: 空入参返回 nil", Fortune.ModDeltaOf(nil) == nil)
+    local a = Fortune.TodayBuff()
+    local b = Fortune.TodayBuff()
+    check("TodayBuff: 同一天取到同一对象（缓存）", a == b)
+end
+
 print("[Ftn] done, failures = " .. fails)

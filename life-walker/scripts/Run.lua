@@ -6,6 +6,7 @@ local Guild = require "Guild"
 local UI = require "UI"
 local S = require "State"
 local Opportunity = require "Opportunity"
+local Fortune = require "Fortune"
 
 -- 释放摇杆输入（原来是 VirtualControls.Clear 负责，现在摇杆是自绘的）
 local function ReleaseInput()
@@ -135,7 +136,7 @@ function Run.NewPlayer(classLevel)
     if Save.WaterMet(d) then
         hp = math.floor(hp * (1 + Config.Health.waterHpPct) + 0.5)
     end
-    return {
+    local p = {
         x = WORLD_W / 2, y = WORLD_H / 2, radius = c.radius or 15,
         classLevel = classLevel,
         baseHp = hp, baseShield = sh, baseAtk = atk,
@@ -166,6 +167,15 @@ function Run.NewPlayer(classLevel)
         hurtHealTimer = 0,
         hurtHealAmount = 0,
     }
+    -- 每日一卦微 buff（2026-12-29）：按今日卦给属性加成（封顶 5%），不改资源
+    local fb = Fortune.TodayBuff()
+    local delta = Fortune.ModDeltaOf(fb)
+    if delta then
+        for k, v in pairs(delta.mods or {}) do p.mods[k] = (p.mods[k] or 0) + v end
+        for k, v in pairs(delta.flags or {}) do p.flags[k] = (p.flags[k] or 0) + v end
+        p.fortuneBuff = fb
+    end
+    return p
 end
 
 ---@param p PlayerState

@@ -252,12 +252,41 @@ function Fortune.BuffOf(draw)
     local pct = (moving >= 3) and spec.big or spec.small
     if pct > Fortune.BUFF_MAX then pct = Fortune.BUFF_MAX end -- 双保险
     local word = spec.reduce and "减少" or "提升"
+    local value = string.format("今日%s %s %d%%", spec.label, word, math.floor(pct * 100 + 0.5))
     return {
         kind = spec.kind,
         pct = pct,
         label = spec.label,
-        text = string.format("今日%s %s %d%%", spec.label, word, math.floor(pct * 100 + 0.5)),
+        text = value,
     }
+end
+
+--- 今日微 buff（按日期缓存，给 Run.NewPlayer 读）
+function Fortune.TodayBuff()
+    local t = os.date("*t")
+    local key = string.format("%04d-%02d-%02d", t.year, t.month, t.day)
+    if Fortune._todayKey == key then return Fortune._todayBuff end
+    local draw = Fortune.DailyText(t.year, t.month, t.day)
+    Fortune._todayKey = key
+    Fortune._todayBuff = Fortune.BuffOf(draw)
+    return Fortune._todayBuff
+end
+
+--- 把微 buff 转成属性加成（p.mods / p.flags 的增量），Run.NewPlayer 直接用
+---@return table|nil { mods = {...}|nil, flags = {...}|nil }
+function Fortune.ModDeltaOf(buff)
+    if not buff or not buff.pct or buff.pct <= 0 then return nil end
+    local v = buff.pct
+    local kind = buff.kind
+    if kind == "attack" then return { mods = { atkPct = v } } end
+    if kind == "atkSpeed" then return { mods = { asPct = v } } end
+    if kind == "cooldown" then return { mods = { cdrPct = v } } end
+    if kind == "moveSpeed" then return { mods = { msPct = v } } end
+    if kind == "dodge" then return { mods = { dodge = v } } end
+    if kind == "shield" then return { mods = { shieldPct = v } } end
+    if kind == "maxHp" then return { mods = { hpPct = v } } end
+    if kind == "damageTaken" then return { flags = { hurtReduction = v } } end
+    return nil
 end
 
 return Fortune
