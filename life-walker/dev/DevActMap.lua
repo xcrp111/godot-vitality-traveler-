@@ -1183,6 +1183,40 @@ local function TestEliteDrop()
     check("落点：不同种子会落在不同格（40 次至少 5 个不同格）", kinds >= 5, tostring(kinds))
 end
 
+-- ---------------------------------------------------------------- 记账人第三选项（2026-12-30）
+-- 红线：第三选项只给节拍三条；普通条目仍严格 ≤2（w_wish 是设计好的五个方向）。
+local function TestThirdOption()
+    local defs = { e_peddler = 3, e_toll = 3, e_debt = 3 }
+    for id, n in pairs(defs) do
+        local d = Opportunity.DefByID(id)
+        check("第三选项：" .. id .. " 有三个选项", d ~= nil and #d.options == n, d and tostring(#d.options))
+    end
+
+    -- 普通条目（非节拍）除了 w_wish 都不超过 2 个选项
+    local bad = nil
+    for _, d in ipairs(Opportunity.DEFS) do
+        if not d.beatOnly and d.id ~= "w_wish" and d.options and #d.options > 2 then bad = d.id end
+    end
+    check("第三选项：普通条目仍 ≤2 选项（除 w_wish）", bad == nil, bad)
+
+    local function optCount(id, marks)
+        local ctx = Opportunity.MakeContext({
+            level = 20,
+            state = { silver = 100, hp = 80, maxHp = 100, marks = marks or {} },
+        })
+        local off = Opportunity.Offer(ctx, "encounter", 0, id)
+        return off and #off.options or -1
+    end
+
+    check("第三选项：e_toll 没记过时只有 2 个", optCount("e_toll", {}) == 2, tostring(optCount("e_toll", {})))
+    check("第三选项：e_toll 记过时 3 个", optCount("e_toll", { jizhang = "paid" }) == 3,
+        tostring(optCount("e_toll", { jizhang = "paid" })))
+    check("第三选项：e_debt 上次拒绝时 2 个", optCount("e_debt", { jizhang = "refused" }) == 2)
+    check("第三选项：e_debt 上次付过时 3 个", optCount("e_debt", { jizhang = "paid" }) == 3)
+    check("第三选项：e_debt 上次赊账时 3 个", optCount("e_debt", { jizhang = "owed" }) == 3)
+    check("第三选项：e_peddler 首次也有 3 个（问名字）", optCount("e_peddler", {}) == 3)
+end
+
 local GROUPS = {
     { "幕结构", TestActs },
     { "层卡", TestCards },
@@ -1200,6 +1234,7 @@ local GROUPS = {
     { "机遇偏向", TestBias },
     { "双向链路", TestTwoWayLink },
     { "精英落点", TestEliteDrop },
+    { "第三选项", TestThirdOption },
 }
 
 function Start()

@@ -212,6 +212,12 @@ Opportunity.DEFS = {
                 gain = { silver = 12 },
                 mark = { key = "jizhang", value = "refused" },
             },
+            -- 2026-12-30 记账人第三选项（第一次）：只问一句，不拿东西
+            {
+                label = "问他：账记给谁看", desc = "不收东西，只问一句（+3 可分配经验）",
+                gain = { exp = 3 },
+                mark = { key = "jizhangAsked", value = "yes" },
+            },
         },
     },
     {
@@ -274,6 +280,17 @@ Opportunity.DEFS = {
                 gain = { silver = 10 },
                 mark = { key = "jizhang", value = "cheated" },
             },
+            -- 2026-12-30 记账人第三选项：前两次付过/赊过（记着你的人情）才出现
+            {
+                label = "翻到第一页", desc = "付 35 银币，换一个紫色强化",
+                cost = { silver = 35 }, gain = { buff = "purple" },
+                enabled = function(ctx) return ctx.state.silver >= 35 end,
+                cond = function(ctx)
+                    local m = Opportunity.MarkGet(ctx, "jizhang")
+                    return m == "paid" or m == "owed"
+                end,
+                mark = { key = "jizhang", value = "paid" },
+            },
         },
     },
 
@@ -308,6 +325,13 @@ Opportunity.DEFS = {
                 gain = { silver = 15 }, cost = { hpPct = 0.20 },
                 enabled = function(ctx) return ctx.state.hp > ctx.state.maxHp * 0.35 end,
                 mark = { key = "jizhang", value = "refused" },
+            },
+            -- 2026-12-30 记账人第三选项：他记得你时才出现——赊一次账
+            {
+                label = "赊一次账", desc = "先拿一个蓝色强化，本层后面会更凶",
+                cost = { stepRisk = 1 }, gain = { buff = "blue" },
+                cond = function(ctx) return Opportunity.MarkGet(ctx, "jizhang") ~= nil end,
+                mark = { key = "jizhang", value = "owed" },
             },
         },
     },
@@ -962,7 +986,13 @@ function Opportunity.Offer(ctx, kind, depth, forceId)
     }
     if def.options then
         for _, opt in ipairs(def.options) do
-            if (opt.minLevel or 1) <= (ctx.level or 1) then
+            -- 2026-12-30：选项可以带 cond——不满足就**不显示**（用于记账人的第三选项）
+            local shown = true
+            if opt.cond then
+                local cok, cres = pcall(opt.cond, ctx)
+                shown = (cok and cres) and true or false
+            end
+            if shown and (opt.minLevel or 1) <= (ctx.level or 1) then
                 local enabled = true
                 if opt.enabled then
                     local ok, res = pcall(opt.enabled, ctx)
