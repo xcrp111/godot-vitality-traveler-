@@ -293,6 +293,15 @@ function Run.Start(level, bypassGate, card)
     -- 公会科技：初始护盾 / 技能冷却 / 暴伤
     Guild.ApplyRunMods(p, S.data)
     Run.Recompute(p)
+    -- 方案 B（2026-12-31）：本层地图改由 ActMap.GenerateLayer 生成（层卡决定地形）
+    -- 没传卡（测试/旧调用）时自己抽一张，保证调用方不用改
+    local ActMap = require "ActMap"
+    local chosenCard = card
+    if not chosenCard or not chosenCard.grid then
+        local cards = ActMap.RollCards(level)
+        chosenCard = cards[math.random(1, #cards)]
+    end
+    local layer = ActMap.GenerateLayer(level, chosenCard)
     ---@type RunState
     local run = {
         level = level,
@@ -300,7 +309,10 @@ function Run.Start(level, bypassGate, card)
         layer = 0,
         silver = 0,
         step = 0,
-        map = (GenMainMap(level)),
+        map = layer.grid,
+        actLayer = layer,
+        edges = layer.edges,
+        specials = layer.specials,
         player = p,
         loadout = BuildLoadout(classLevel),
         shop = nil,
@@ -320,7 +332,6 @@ function Run.Start(level, bypassGate, card)
     local eliteBonus = ((inherit and inherit.eliteBonus) or 0) + extraElite
     if eliteBonus > 0 then
         -- 2026-12-28：改成随机挑格（旧的是从右下往左上扫，常落在起点旁）
-        local ActMap = require "ActMap"
         local exclude = { [run.posR] = { [run.posC] = true } }
         local picks = ActMap.PickRandomCells(run.map, "standard", eliteBonus, exclude)
         for _, p in ipairs(picks) do
@@ -518,6 +529,20 @@ function Run.CanMove(r, c)
     local dc = c - run.posC
     if math.abs(dr) + math.abs(dc) ~= 1 then return false end
     if r < 1 or r > rows or c < 1 or c > cols then return false end
+    -- 方案 B：有边表时按边表走（死胡同房间没有出口）
+    if run.edges then
+        local key0 = Key(run.posR, run.posC)
+        local key1 = Key(r, c)
+        local function hasEdge(from, to)
+            for _, e in ipairs(run.edges[from] or {}) do
+                if Key(e[1], e[2]) == to then return true end
+            end
+            return false
+        end
+        if hasEdge(key0, key1) then return true end
+        if run.visited[key1] and hasEdge(key1, key0) then return true end
+        return false
+    end
     -- 回到走过的房间：允许（空房间可以穿行）
     if run.visited[Key(r, c)] then return true end
     -- 进入新房间：仍然只能向右 / 上 / 下
@@ -550,8 +575,12 @@ function Run.EnterRoom(roomType)
     if roomType == "shop" then
         Run.OpenShop()
         S.screen = "shop"
+    elseif roomType == "encounter" or roomType == "wish" then
+        -- 方案 B：层卡生成的地图用这两个房间类型（机遇房）
+        Run.OpenEvent(roomType)
+        S.screen = "event"
     elseif roomType == "event" then
-        Run.OpenEvent()
+        Run.OpenEvent("encounter")
         S.screen = "event"
     else
         local Combat = require "Combat"
@@ -1147,11 +1176,11 @@ function Run.BuildOppCtx(run)
     return ctx, copyBack
 end
 
-function Run.OpenEvent()
+function Run.OpenEvent(kind)
     ReleaseInput()
     local run = S.run
     local ctx, copyBack = Run.BuildOppCtx(run)
-    local offer = Opportunity.Offer(ctx, "encounter")
+    local offer = Opportunity.Offer(ctx, kind or "encounter")
     local ev
     if not offer then
         ev = {

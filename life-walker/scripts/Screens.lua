@@ -156,15 +156,22 @@ function Screens.DrawMap()
         end
     end
 
-    -- 连线
+    -- 连线（方案 B：有边表时按边表画；死胡同房间没有出口就不画）
+    local edges = run.edges
+    local function hasEdge(r, c, nr, nc)
+        for _, e in ipairs(edges[Run.Key(r, c)] or {}) do
+            if e[1] == nr and e[2] == nc then return true end
+        end
+        return false
+    end
     for r = 1, rows do
         for c = 1, cols do
             local x = x0 + (c - 1) * (cell + gap)
             local y = y0 + (r - 1) * (cell + gap)
-            if c < cols then
+            if c < cols and (not edges or hasEdge(r, c, r, c + 1)) then
                 UI.Line(x + cell, y + cell / 2, x + cell + gap, y + cell / 2, { 60, 54, 78, 160 }, 2)
             end
-            if r < rows then
+            if r < rows and (not edges or hasEdge(r, c, r + 1, c)) then
                 UI.Line(x + cell / 2, y + cell, x + cell / 2, y + cell + gap, { 60, 54, 78, 160 }, 2)
             end
         end
