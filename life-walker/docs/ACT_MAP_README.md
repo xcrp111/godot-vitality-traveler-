@@ -417,3 +417,19 @@ ActMap.InheritedOf(card)          -- 真流程要用的那个：NextEffectOf + �
 
 **还差的最后一节**：两边都需要人在「创建 ctx / 进入节点」时传进去——
 `bias = S.run.bias`、`inherit = S.run.inherit`。机遇系统还没有接进 `Run`，所以规则成立、玩家看不到。
+## 16. 方案 B：层卡生成层地图（2027-01-01）
+
+**B 的改动**：`Run` 的层地图从 `Config.PickMainMap`（固定模板随机抽）改为 **`ActMap.GenerateLayer(level, card)`**——层卡决定地形。
+
+| 位置 | 改了什么 |
+|---|---|
+| `Run.Start` | 有卡（带 grid）→ `ActMap.GenerateLayer(level, card)`；没传卡 → 自己 `RollCards` 抽一张。run 上挂 `actLayer / edges / specials` |
+| `Run.CanMove` | 有 `edges` 时按边表走：死胡同没有出口；回走查反向边 |
+| `Run.EnterRoom` | `encounter` / `wish` → 开事件屏；`Run.OpenEvent(kind)` 接受 kind；旧的 `event` 兼容 |
+| `Config.RoomIcons / RoomNames` | 补 `遇` / `愿` |
+| `Screens.DrawMap` | 连线按 `edges` 画 |
+| `dev/DevRunB.lua` | 新回归（10 条）：机遇房存在、无残留 event、edges/specials 在、进 encounter / wish 能开事件屏、死胡同无出口、eliteBonus 生效 |
+
+**跑法**：`F:\_vt_tools\py\python.exe F:\_vt_tools\run_lua.py F:\godot-vitality-traveler\life-walker DevRunB`
+
+**还没做的**：`Config.PickMainMap` 仍被别处引用（未删）；无尽模式仍是旧模板；`deadEnd` 只是地图标注（画面上还没标）。
