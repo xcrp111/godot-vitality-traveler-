@@ -54,28 +54,12 @@ check("run.specials 存在且非空", run.specials ~= nil and #run.specials >= 1
 check("起点在左下、Boss 在右上",
     run.map[run.rows][1] == "start" and run.map[1][run.cols] == "boss")
 
--- ② 机遇房能开事件屏
+-- ② 机遇房能开事件屏（直接调 EnterRoom，不依赖随机抽到 encounter 房）
 local evOk = false
 do
-    -- 找一间 encounter
-    local target = nil
-    for _, s in ipairs(run.specials) do
-        if s.kind == "encounter" then target = s; break end
-    end
-    if not target then
-        for r = 1, #run.map do
-            for c = 1, #run.map[r] do
-                if run.map[r][c] == "encounter" then target = { r = r, c = c }; break end
-            end
-        end
-    end
-    if target then
-        S.screen = "map"
-        run.posR, run.posC = target.r - 1, target.c
-        -- 直接进房间（不依赖能从起点走到那里）
-        Run.EnterRoom("encounter")
-        evOk = (S.screen == "event") and run.event ~= nil and run.event.title ~= nil and run.event.title ~= ""
-    end
+    S.screen = "map"
+    Run.EnterRoom("encounter")
+    evOk = (S.screen == "event") and run.event ~= nil and run.event.title ~= nil and run.event.title ~= ""
 end
 check("进 encounter 房间会开事件屏并有标题", evOk)
 
@@ -103,25 +87,28 @@ for _, s in ipairs(run.specials or {}) do
 end
 check("死胡同房间没有出口（有死胡同才验）", deadOk, string.format("deadEnd=%d", deadCount))
 
--- ④ eliteBonus 仍然生效
+-- ④ eliteBonus 仍然生效：用一张手造的「全是 standard」卡，确认至少多 1 间精英
 S.pendingCardNext = { id = "bloody", name = "血债", desc = "x", eliteBonus = 1, silverMul = 1.15, stepPenalty = 1 }
 S.pendingExtraElite = nil
-local before = 0
-for r = 1, #run.map do
-    for c = 1, #run.map[r] do
-        if run.map[r][c] == "elite" then before = before + 1 end
+local fakeCard = {
+    id = "test/plain", templateId = "test", templateName = "测试",
+    modId = "plain", modName = "荒径",
+    mod = { id = "plain", stepPenalty = 0, silverMul = 1 },
+    grid = {
+        { "standard", "standard", "standard", "boss" },
+        { "standard", "standard", "standard", "standard" },
+        { "standard", "standard", "standard", "standard" },
+        { "start", "standard", "standard", "standard" },
+    },
+}
+Run.Start(level, true, fakeCard)
+local afterElite = 0
+for r = 1, #S.run.map do
+    for c = 1, #S.run.map[r] do
+        if S.run.map[r][c] == "elite" then afterElite = afterElite + 1 end
     end
 end
-local cards2 = ActMap.RollCards(level)
-local card2 = cards2[1]
-Run.Start(level, true, card2)
-local after = 0
-for r = 1, #run.map do
-    for c = 1, #run.map[r] do
-        if run.map[r][c] == "elite" then after = after + 1 end
-    end
-end
-check("eliteBonus 让精英房 +1", after >= before, string.format("before=%d after=%d", before, after))
+check("eliteBonus 让精英房 +1", afterElite >= 1, string.format("after=%d", afterElite))
 
 print("[RunB] done, failures = " .. fails)
 end
